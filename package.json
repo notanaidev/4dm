@@ -1,0 +1,12 @@
+{
+  "name": "4dm",
+  "private": true,
+  "version": "0.1.0",
+  "description": "4dm: quick, visual messaging. Static site (no build step) for Cloudflare Pages.",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/serve.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1,95 +1,137 @@
-// Friends, friend requests, finding people, and search.
-import { html, useState } from "../vendor/preact-htm.js";
-import { store, useStore, friendList, requestCount, storiesByUser } from "../store.js";
+// Friends, like Discord's: everyone you've added, pending requests, people you blocked, and Add Friend.
+import { html, useState, useEffect } from "../vendor/preact-htm.js";
+import { useStore, friends } from "../store.js";
 import { go } from "../router.js";
-import { ago } from "../lib/time.js";
-import { matches, ringState } from "../lib/rules.js";
-import { Avatar, Empty, toast, DemoTag } from "../ui/kit.js";
+import { Avatar, Empty, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { TopBar } from "../ui/topbar.js";
-import { lastLine } from "./chats.js";
+import { displayName } from "../lib/format.js";
+import { openProfile, messageUser } from "./people.js";
 
-/** Add / Requested / Accept / Friends, for anyone who isn't you. */
-export function RelButton({ id, compact }) {
-  const s = useStore();
-  const u = s.users[id];
-  if (s.blocked[id]) return html`<button class="btn sm ghost" onClick=${() => { store.unblock(id); toast(`Unblocked ${u.name}`); }}>Unblock</button>`;
-  if (s.friends[id]) return html`<span class="rel-pill"><${Icon} name="check" size=${16}/>${compact ? "" : "Friends"}</span>`;
-  if (s.requests.incoming[id]) return html`<button class="btn sm primary" onClick=${() => { store.acceptRequest(id); toast(`You and ${u.name} are friends now`); }}>Accept</button>`;
-  if (s.requests.outgoing[id]) return html`<button class="btn sm ghost" onClick=${() => store.cancelRequest(id)} aria-label=${`Cancel request to ${u.name}`}>Requested</button>`;
-  return html`<button class="btn sm primary" onClick=${() => { store.sendRequest(id); toast(`Request saved. ${u.name} is a sample account and won't answer.`); }}><${Icon} name="userPlus" size=${16}/>Add</button>`;
+const TABS = [["all", "All"], ["pending", "Pending"], ["blocked", "Blocked"]];
+
+export function PageHead({ title, icon, children }) {
+  return html`<header class="page-head">
+    <button class="icon-btn phone-only" onClick=${() => go("#/")} aria-label="Back to chats"><${Icon} name="back"/></button>
+    ${icon && html`<${Icon} name=${icon} class="head-icon"/>`}<h1>${title}</h1>${children}
+  </header>`;
 }
 
-const PersonRow = ({ u, sub, onOpen, children }) => html`<li class="row">
-  <${Avatar} user=${u} size=${48}/>
-  <button class="row-main row-link" onClick=${onOpen}><b>${u.name}</b><small>${sub ?? "@" + u.username}</small></button>
-  ${children}
-</li>`;
-
-export function Friends({ tab = "" }) {
+export function FriendsPage({ tab }) {
   const s = useStore();
-  const [q, setQ] = useState("");
-  const reqs = requestCount(s);
-  const tabs = [["", "My friends"], ["requests", `Requests${reqs ? ` (${reqs})` : ""}`], ["add", "Add friends"]];
-  const friends = friendList(s).filter((u) => matches(u, q)).sort((a, b) => a.name.localeCompare(b.name));
-  const incoming = Object.entries(s.requests.incoming).filter(([id]) => !s.blocked[id]).map(([id, at]) => ({ u: s.users[id], at }));
-  const outgoing = Object.entries(s.requests.outgoing).map(([id, at]) => ({ u: s.users[id], at }));
-  const people = Object.values(s.users).filter((u) => !s.friends[u.id] && !s.blocked[u.id] && matches(u, q));
-
-  return html`<section class="screen" aria-labelledby="friends-title">
-    <${TopBar} title="Friends" id="friends-title"/>
-    <div class="tabs" role="tablist" aria-label="Friends">
-      ${tabs.map(([t, label]) => html`<button role="tab" aria-selected=${String(tab === t)} onClick=${() => go("#/friends" + (t ? "/" + t : ""))}>${label}</button>`)}
-    </div>
-    <div class="screen-body">
-      ${tab !== "requests" && html`<label class="search-field"><${Icon} name="search" size=${18}/>
-        <input placeholder=${tab === "add" ? "Search by name or @username" : "Search your friends"} value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search"/></label>`}
-
-      ${tab === "" && (friends.length ? html`<ul class="list">${friends.map((u) => html`<${PersonRow} u=${u} sub=${`Friends since ${new Date(s.friends[u.id]).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`} onOpen=${() => go(`#/u/${u.id}`)}>
-          <button class="icon-btn" aria-label=${`Chat with ${u.name}`} onClick=${() => go(`#/chat/${u.id}`)}><${Icon} name="chat" size=${22}/></button><//>`)}</ul>`
-        : q ? html`<${Empty} icon="search" title="No friends match that" text="Try another name, or look in Add friends."/>`
-        : html`<${Empty} icon="friends" title="No friends yet" text="Find people and send them a request."><button class="btn primary" onClick=${() => go("#/friends/add")}>Add friends</button><//>`)}
-
-      ${tab === "requests" && html`
-        ${incoming.length ? html`<h2 class="section-title">Wants to be friends</h2><ul class="list">${incoming.map(({ u, at }) => html`<${PersonRow} u=${u} sub=${`@${u.username} · ${ago(at)}`} onOpen=${() => go(`#/u/${u.id}`)}>
-            <button class="btn sm primary" onClick=${() => { store.acceptRequest(u.id); toast(`You and ${u.name} are friends now`); }}>Accept</button>
-            <button class="icon-btn" aria-label=${`Decline ${u.name}`} onClick=${() => store.declineRequest(u.id)}><${Icon} name="x" size=${20}/></button><//>`)}</ul>`
-          : html`<${Empty} icon="userPlus" title="No new requests" text="When someone adds you, they'll show up here."/>`}
-        ${outgoing.length > 0 && html`<h2 class="section-title">Sent <${DemoTag}>Waiting<//></h2>
-          <p class="fine">Sample accounts don't answer, so these stay pending.</p>
-          <ul class="list">${outgoing.map(({ u, at }) => html`<${PersonRow} u=${u} sub=${`Sent ${ago(at)} ago`} onOpen=${() => go(`#/u/${u.id}`)}>
-            <button class="btn sm ghost" onClick=${() => store.cancelRequest(u.id)}>Cancel</button><//>`)}</ul>`}`}
-
-      ${tab === "add" && (people.length ? html`<h2 class="section-title">${q ? "Results" : "Quick add"} <${DemoTag}>Sample people<//></h2>
-          <ul class="list">${people.map((u) => html`<${PersonRow} u=${u} sub=${s.requests.incoming[u.id] ? "Wants to be friends" : u.bio || "@" + u.username} onOpen=${() => go(`#/u/${u.id}`)}><${RelButton} id=${u.id}/><//>`)}</ul>`
-        : html`<${Empty} icon="search" title=${q ? `No one called "${q}"` : "You've added everyone"} text=${q ? "Check the spelling, or search by @username." : "In demo mode there are only a few sample people to find."}/>`)}
+  const pending = Object.values(s.rel).filter((r) => r.state === "incoming").length;
+  return html`<section class="page">
+    <${PageHead} title="Friends" icon="friends">
+      <nav class="tabs" aria-label="Friends">
+        ${TABS.map(([k, label]) => html`<a href=${"#/friends/" + k} class=${"tab" + (tab === k ? " on" : "")} aria-current=${tab === k ? "page" : undefined}>
+          ${label}${k === "pending" && pending > 0 && html`<span class="badge">${pending}</span>`}</a>`)}
+        <a href="#/friends/add" class=${"tab add" + (tab === "add" ? " on" : "")} aria-current=${tab === "add" ? "page" : undefined}>Add Friend</a>
+      </nav>
+    <//>
+    <div class="page-body">
+      ${tab === "add" ? html`<${AddFriend}/>` : tab === "pending" ? html`<${Pending}/>` : tab === "blocked" ? html`<${Blocked}/>` : html`<${All}/>`}
     </div>
   </section>`;
 }
 
-/** Search friends, chats and people at once. */
-export function Search() {
+const run = async (fn, ok) => { try { await fn(); ok && toast(ok); } catch (e) { toast(e.message, "error"); } };
+
+function Person({ u, sub, children }) {
+  return html`<li class="person">
+    <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
+      <${Avatar} user=${u} size=${36}/><span><b>${displayName(u)}</b><small>${sub || "@" + u.username}</small></span>
+    </button>
+    <span class="person-actions">${children}</span>
+  </li>`;
+}
+const Round = ({ icon, label, onClick, tone = "" }) => html`<button class=${"round " + tone} onClick=${onClick} aria-label=${label} title=${label}><${Icon} name=${icon} size=${18}/></button>`;
+
+function All() {
   const s = useStore();
   const [q, setQ] = useState("");
-  const stories = storiesByUser(s);
-  const friends = q ? friendList(s).filter((u) => matches(u, q)) : [];
-  const people = q ? Object.values(s.users).filter((u) => !s.friends[u.id] && !s.blocked[u.id] && matches(u, q)) : [];
-  return html`<section class="screen" aria-label="Search">
-    <header class="topbar">
-      <h1 class="sr-only">Search</h1>
-      <button class="icon-btn" onClick=${() => history.back()} aria-label="Back"><${Icon} name="back"/></button>
-      <label class="search-field grow"><${Icon} name="search" size=${18}/><input autofocus placeholder="Search friends and people" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search"/></label>
-    </header>
-    <div class="screen-body">
-      ${!q && html`<${Empty} icon="search" title="Find friends and chats" text="Search by name or @username."/>`}
-      ${friends.length > 0 && html`<h2 class="section-title">Friends</h2><ul class="list">${friends.map((u) => {
-        const line = lastLine(s, u.id);
-        return html`<li class="row"><${Avatar} user=${u} size=${48} ring=${stories.has(u.id) ? ringState(stories.get(u.id), s.seen) : null}/>
-          <button class="row-main row-link" onClick=${() => go(`#/chat/${u.id}`)}><b>${u.name}</b><small>${line ? `${line.label} · ${ago(line.at)}` : "@" + u.username}</small></button>
-          <button class="icon-btn" aria-label=${`Snap ${u.name}`} onClick=${() => go(`#/camera?to=${u.id}`)}><${Icon} name="camera" size=${22}/></button></li>`;
-      })}</ul>`}
-      ${people.length > 0 && html`<h2 class="section-title">People <${DemoTag}>Sample<//></h2><ul class="list">${people.map((u) => html`<${PersonRow} u=${u} onOpen=${() => go(`#/u/${u.id}`)}><${RelButton} id=${u.id}/><//>`)}</ul>`}
-      ${q && !friends.length && !people.length && html`<${Empty} icon="search" title="No results" text=${`Nothing matches "${q}".`}/>`}
-    </div>
-  </section>`;
+  const list = Object.entries(s.rel).filter(([id, r]) => r.state === "friend" && !s.blocked[id] && s.users[id]).map(([id]) => s.users[id])
+    .sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  const ql = q.trim().toLowerCase().replace(/^@/, "");
+  const shown = list.filter((u) => !ql || u.username.includes(ql) || displayName(u).toLowerCase().includes(ql));
+  if (!list.length) return html`<${Empty} icon="friends" title="No friends yet" text="Add friends by their username, then message them or start a group chat.">
+    <button class="btn btn-sun" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${18}/>Add Friend</button><//>`;
+  return html`<input class="input" type="search" placeholder="Search" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search friends"/>
+    <h2 class="list-head">All friends — ${list.length}</h2>
+    <ul class="people">${shown.map((u) => html`<${Person} key=${u.id} u=${u}>
+      <${Round} icon="chat" label=${`Message ${displayName(u)}`} onClick=${() => messageUser(u.id)}/>
+      <${Round} icon="userMinus" label=${`Remove ${displayName(u)}`} tone="danger" onClick=${async () => {
+        if (await confirmAction({ title: `Remove ${displayName(u)}?`, text: "You'll stay in any chats you share.", confirm: "Remove friend", danger: true })) run(() => friends.remove(u.id));
+      }}/>
+    <//>`)}</ul>
+    ${!shown.length && html`<p class="muted center">No friends match “${q}”.</p>`}`;
+}
+
+function Pending() {
+  const s = useStore();
+  const rows = (state) => Object.entries(s.rel).filter(([id, r]) => r.state === state && s.users[id]).sort((a, b) => b[1].at.localeCompare(a[1].at)).map(([id]) => s.users[id]);
+  const incoming = rows("incoming"), outgoing = rows("outgoing");
+  if (!incoming.length && !outgoing.length) return html`<${Empty} icon="clock" title="No pending requests" text="Requests you send or get show up here."/>`;
+  return html`
+    ${incoming.length > 0 && html`<h2 class="list-head">Incoming — ${incoming.length}</h2>
+      <ul class="people">${incoming.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} · wants to be friends`}>
+        <${Round} icon="check" label=${`Accept ${displayName(u)}`} tone="ok" onClick=${() => run(() => friends.accept(u.id), `You and ${displayName(u)} are friends`)}/>
+        <${Round} icon="x" label=${`Decline ${displayName(u)}`} tone="danger" onClick=${() => run(() => friends.remove(u.id))}/>
+      <//>`)}</ul>`}
+    ${outgoing.length > 0 && html`<h2 class="list-head">Sent — ${outgoing.length}</h2>
+      <ul class="people">${outgoing.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} · request sent`}>
+        <${Round} icon="x" label=${`Cancel request to ${displayName(u)}`} onClick=${() => run(() => friends.remove(u.id))}/>
+      <//>`)}</ul>`}`;
+}
+
+function Blocked() {
+  const s = useStore();
+  const list = Object.keys(s.blocked).map((id) => s.users[id]).filter(Boolean);
+  if (!list.length) return html`<${Empty} icon="block" title="You haven't blocked anyone" text="People you block can't message you or add you. Your 4leaf blocks apply here too."/>`;
+  return html`<h2 class="list-head">Blocked — ${list.length}</h2>
+    <ul class="people">${list.map((u) => html`<${Person} key=${u.id} u=${u}>
+      <button class="btn btn-ghost sm" onClick=${() => run(() => friends.unblock(u.id), "Unblocked")}>Unblock</button>
+    <//>`)}</ul>`;
+}
+
+function AddFriend() {
+  const s = useStore();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [results, setResults] = useState(null);
+  useEffect(() => {
+    const q = name.trim();
+    if (q.length < 2) { setResults(null); return; }
+    const t = setTimeout(() => friends.search(q).then(setResults, () => setResults([])), 300);
+    return () => clearTimeout(t);
+  }, [name]);
+  const say = (r, who) => r === "friends" ? `You and ${who} are now friends.` : r === "already" ? `You've already sent ${who} a request.` : `Friend request sent to ${who}.`;
+  const submit = async (e) => {
+    e.preventDefault();
+    const u = name.trim().replace(/^@/, "").toLowerCase();
+    if (!u) return;
+    if (u === s.me.username) return setMsg({ tone: "error", text: "That's you." });
+    setBusy(true);
+    try { setMsg({ tone: "success", text: say(await friends.addByName(u), "@" + u) }); setName(""); }
+    catch (err) { setMsg({ tone: "error", text: err.message }); }
+    setBusy(false);
+  };
+  const add = (u) => run(async () => setMsg({ tone: "success", text: say(await friends.add(u.id), displayName(u)) }));
+  return html`<form class="add-friend" onSubmit=${submit}>
+      <h2>Add Friend</h2>
+      <p class="muted">Add friends by their username. It's the same username they use on 4leaf.</p>
+      <div class=${"add-row" + (msg ? " " + msg.tone : "")}>
+        <input class="input" value=${name} onInput=${(e) => { setName(e.target.value); setMsg(null); }} placeholder="Type a username"
+          autocapitalize="none" spellcheck="false" aria-label="Username" aria-describedby="add-msg" maxLength="21"/>
+        <button class=${"btn btn-sun" + (busy ? " busy" : "")} disabled=${!name.trim() || busy}>Send Friend Request</button>
+      </div>
+      <p id="add-msg" class=${"message " + (msg?.tone || "")} role=${msg?.tone === "error" ? "alert" : "status"}>${msg?.text || ""}</p>
+    </form>
+    ${results && html`<h2 class="list-head">People</h2>
+      ${results.length ? html`<ul class="people">${results.map((u) => {
+        const r = s.rel[u.id];
+        return html`<${Person} key=${u.id} u=${{ ...s.users[u.id], ...u }}>
+          ${!r ? html`<${Round} icon="userPlus" label=${`Add ${displayName(u)}`} tone="ok" onClick=${() => add(u)}/>`
+            : html`<span class="muted small">${r.state === "friend" ? "Friends" : r.state === "outgoing" ? "Request sent" : "Wants to be friends"}</span>`}
+        <//>`;
+      })}</ul>` : html`<p class="muted">No one found. Check the spelling, or they may have turned off being found by search.</p>`}`}`;
 }

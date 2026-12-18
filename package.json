@@ -1,8 +1,8 @@
 {
   "name": "4dm",
   "private": true,
-  "version": "0.1.0",
-  "description": "4dm: quick, visual messaging. Static site (no build step) for Cloudflare Pages.",
+  "version": "0.2.0",
+  "description": "4dm: Discord-style DMs and group chats on 4leaf accounts. Static site (no build step) for Cloudflare Pages.",
   "type": "module",
   "scripts": {
     "dev": "node scripts/serve.js",

@@ -1,0 +1,56 @@
+// The left column (the home screen on phones): find a chat, Friends, your DMs and groups, and you.
+import { html } from "../vendor/preact-htm.js";
+import { useStore, convoList, dmOther } from "../store.js";
+import { go } from "../router.js";
+import { Avatar } from "../ui/kit.js";
+import { Icon } from "../ui/icons.js";
+import { Logo } from "./auth.js";
+import { convoTitle, lastLine, displayName } from "../lib/format.js";
+import { openPicker, openSwitcher } from "./people.js";
+
+/** A DM shows the other person; a group shows its first two members overlapped. */
+export function ConvoIcon({ c, size = 36 }) {
+  const s = useStore();
+  if (c.kind === "dm") return html`<${Avatar} user=${s.users[dmOther(c)]} size=${size}/>`;
+  const [a, b] = c.members.filter((id) => id !== s.user.id);
+  return html`<span class="group-icon" style=${`--s:${size}px`} aria-hidden="true">
+    ${b ? html`<${Avatar} user=${s.users[a]} size=${Math.round(size * 0.7)}/><${Avatar} user=${s.users[b]} size=${Math.round(size * 0.7)}/>`
+      : html`<span class="group-solo"><${Icon} name="friends" size=${Math.round(size * 0.55)}/></span>`}
+  </span>`;
+}
+
+export function Sidebar({ active }) {
+  const s = useStore();
+  const list = convoList();
+  const incoming = Object.values(s.rel).filter((r) => r.state === "incoming").length;
+  return html`<nav class="sidebar" aria-label="Chats">
+    <div class="side-top">
+      <h1 class="side-title"><${Logo}/><span class="sr-only"> chats</span></h1>
+      <button class="find" onClick=${openSwitcher}><${Icon} name="search" size=${16}/>Find or start a chat</button>
+    </div>
+    <div class="side-scroll">
+      <a href="#/friends" class=${"side-link" + (active === "friends" || active === "home" ? " on" : "")} aria-current=${active === "friends" ? "page" : undefined}>
+        <${Icon} name="friends"/><span>Friends</span>${incoming > 0 && html`<span class="badge"><span aria-hidden="true">${incoming}</span><span class="sr-only">, ${incoming} friend requests</span></span>`}
+      </a>
+      <div class="side-head"><h2>Messages</h2>
+        <button class="icon-btn sm" onClick=${() => openPicker({ mode: "new" })} aria-label="New message or group" title="New message or group"><${Icon} name="plus" size=${18}/></button>
+      </div>
+      ${list.length ? html`<ul class="convo-list">${list.map((c) => {
+        const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), blocked = other && s.blocked[other];
+        return html`<li key=${c.id}><a href=${"#/c/" + c.id} class=${"convo" + (active === c.id ? " on" : "") + (c.unread ? " unread" : "")}
+            aria-current=${active === c.id ? "page" : undefined}>
+          <${ConvoIcon} c=${c}/>
+          <span class="convo-main"><b>${title}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
+          ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
+        </a></li>`;
+      })}</ul>`
+      : html`<div class="side-empty"><p>No chats yet.</p><button class="btn btn-ghost sm" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${16}/>Add a friend</button></div>`}
+    </div>
+    <div class="me-bar">
+      <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
+        <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>@${s.me.username}</small></span>
+      </button>
+      <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20}/></a>
+    </div>
+  </nav>`;
+}

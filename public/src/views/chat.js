@@ -1,0 +1,383 @@
+// A conversation, Discord-style: messages grouped by author, replies, edits, reactions, attachments,
+// typing indicator, and a members panel for group chats.
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
+import {
+  useStore, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
+  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends,
+} from "../store.js";
+import { go } from "../router.js";
+import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
+import { Icon } from "../ui/icons.js";
+import { ConvoIcon } from "./sidebar.js";
+import { openProfile, openPicker } from "./people.js";
+import { convoTitle, displayName, groupMessages, linkify, mediaURL, fitBox, typingText, stamp } from "../lib/format.js";
+import { clock, dayLabel } from "../lib/time.js";
+
+const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
+const MORE = ["🎉", "👀", "💯", "🙏", "👏", "😍", "🤔", "😭", "💀", "✨", "🥳", "😎", "🤝", "💚", "🍀", "✅"];
+const MAX_FILES = 10, MAX_IMAGE = 10 * 1024 ** 2, MAX_VIDEO = 100 * 1024 ** 2;
+const run = async (fn) => { try { await fn(); } catch (e) { toast(e.message, "error"); } };
+
+export function ChatPage({ cid }) {
+  const s = useStore();
+  const c = s.convos[cid];
+  const [reply, setReply] = useState(null); // message being replied to
+  const [editing, setEditing] = useState(null); // id of your message being edited
+  const [members, setMembers] = useState(() => { try { return localStorage.getItem("4dm:members") !== "0"; } catch { return true; } });
+  const [membersSheet, setMembersSheet] = useState(false);
+  useEffect(() => { if (c) openChat(cid); return () => closeChat(cid); }, [cid, !!c]);
+  useEffect(() => { setReply(null); setEditing(null); }, [cid]);
+
+  if (!c) return html`<section class="page"><${Empty} icon="chat" title="Chat not found" text="It may have been deleted, or you're no longer in it.">
+    <button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`;
+
+  const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), group = c.kind === "group";
+  const blocked = other && s.blocked[other];
+  const toggleMembers = () => {
+    if (matchMedia("(max-width: 1099px)").matches) return setMembersSheet(true);
+    setMembers(!members);
+    try { localStorage.setItem("4dm:members", members ? "0" : "1"); } catch {}
+  };
+  return html`<section class=${"chat" + (group && members ? " with-members" : "")} aria-label=${title}>
+    <header class="page-head chat-head">
+      <button class="icon-btn phone-only" onClick=${() => go("#/")} aria-label="Back to chats"><${Icon} name="back"/></button>
+      <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
+        <${ConvoIcon} c=${c} size=${28}/><h1>${title}</h1>
+      </button>
+      <span class="head-end">
+        ${group && html`<button class="icon-btn" onClick=${() => openPicker({ mode: "add", cid })} aria-label="Add friends to this group" title="Add friends"><${Icon} name="userPlus" size=${20}/></button>
+          <button class=${"icon-btn" + (members ? " on" : "")} onClick=${toggleMembers} aria-label="Members" aria-pressed=${String(members)} title="Members"><${Icon} name="friends" size=${20}/></button>`}
+        ${group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
+      </span>
+    </header>
+    <div class="chat-body">
+      <div class="chat-col">
+        <${MessageList} c=${c} title=${title} onReply=${setReply} editing=${editing} setEditing=${setEditing}/>
+        ${blocked ? html`<div class="composer-blocked">You blocked ${displayName(s.users[other])}. <button class="link" onClick=${() => run(() => friends.unblock(other))}>Unblock</button> to message them.</div>`
+          : html`<${Composer} c=${c} title=${title} reply=${reply} setReply=${setReply} setEditing=${setEditing}/>`}
+      </div>
+      ${group && members && html`<aside class="members-panel desktop-only" aria-label="Members"><${Members} c=${c}/></aside>`}
+    </div>
+    ${membersSheet && html`<${Sheet} title="Members" onClose=${() => setMembersSheet(false)}><${Members} c=${c}/><//>`}
+  </section>`;
+}
+
+function GroupMenu({ c }) {
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const rename = () => { setOpen(false); setRenaming(true); };
+  const leave = async () => {
+    setOpen(false);
+    if (await confirmAction({ title: "Leave this group?", text: "You won't get its messages unless someone adds you back.", confirm: "Leave group", danger: true })) {
+      run(async () => { await chats.leave(c.id); go("#/"); });
+    }
+  };
+  return html`<${Menu} open=${open} setOpen=${setOpen} label="Group options">
+    <button role="menuitem" onClick=${rename}><${Icon} name="edit" size=${18}/>Rename group</button>
+    <button role="menuitem" class="danger" onClick=${leave}><${Icon} name="logout" size=${18}/>Leave group</button>
+  <//>
+  ${renaming && html`<${RenameSheet} c=${c} onClose=${() => setRenaming(false)}/>`}`;
+}
+
+function RenameSheet({ c, onClose }) {
+  const [name, setName] = useState(c.name || "");
+  const [busy, setBusy] = useState(false);
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await chats.rename(c.id, name.trim()); onClose(); } catch (err) { toast(err.message, "error"); setBusy(false); }
+  };
+  return html`<${Sheet} title="Rename group" onClose=${onClose} small>
+    <form class="form" onSubmit=${save}>
+      <div class="field"><label for="gname">Group name</label>
+        <input id="gname" class="input" value=${name} maxLength="60" onInput=${(e) => setName(e.target.value)} autofocus aria-describedby="gname-msg"/>
+        <p class="field-msg" id="gname-msg">Leave it empty to name the group after its members.</p></div>
+      <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} disabled=${busy}>Save</button>
+    </form>
+  <//>`;
+}
+
+/** A small popup menu with Escape and outside-click to close. */
+function Menu({ open, setOpen, label, children, icon = "more" }) {
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const key = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", key);
+    ref.current?.querySelector("[role=menuitem]")?.focus();
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return html`<span class="menu-wrap" ref=${ref}>
+    <button class="icon-btn" aria-haspopup="menu" aria-expanded=${String(open)} aria-label=${label} title=${label} onClick=${() => setOpen(!open)}><${Icon} name=${icon} size=${20}/></button>
+    ${open && html`<div class="menu" role="menu" aria-label=${label}>${children}</div>`}
+  </span>`;
+}
+
+function Members({ c }) {
+  const s = useStore();
+  const owner = c.owner_id === s.user.id;
+  const list = c.members.map((id) => s.users[id] || { id, username: "…" });
+  return html`<h2 class="list-head">Members — ${list.length}</h2>
+    <ul class="people members">${list.map((u) => html`<li class="person" key=${u.id}>
+      <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
+        <${Avatar} user=${u} size=${32}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""}</b><small>@${u.username}</small></span>
+        ${u.id === c.owner_id && html`<span class="crown" title="Group owner"><${Icon} name="crown" size=${16} label="Group owner"/></span>`}
+      </button>
+      ${owner && u.id !== s.user.id && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the group`} title="Remove from group"
+        onClick=${async () => { if (await confirmAction({ title: `Remove ${displayName(u)}?`, text: "They'll leave this group chat.", confirm: "Remove", danger: true })) run(() => chats.kick(c.id, u.id)); }}><${Icon} name="userMinus" size=${16}/></button>`}
+    </li>`)}</ul>
+    <button class="btn btn-ghost btn-block" onClick=${() => openPicker({ mode: "add", cid: c.id })}><${Icon} name="userPlus" size=${18}/>Add friends</button>`;
+}
+
+// ---------- Messages ----------
+function MessageList({ c, title, onReply, editing, setEditing }) {
+  const s = useStore();
+  const box = s.msgs[c.id];
+  const list = box?.list || [];
+  const scroller = useRef(), top = useRef(), anchor = useRef(null), stick = useRef(true);
+  const [unseenBelow, setUnseenBelow] = useState(false);
+  const rows = groupMessages(list);
+  const lastId = list.at(-1)?.id;
+
+  // Keep the view pinned to the newest message unless you've scrolled up; keep your place when older ones load above.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (anchor.current) { el.scrollTop = el.scrollHeight - anchor.current; anchor.current = null; return; }
+    const mine = list.at(-1)?.author_id === s.user.id && list.at(-1)?.pending;
+    if (stick.current || mine) { el.scrollTop = el.scrollHeight; setUnseenBelow(false); }
+    else if (lastId) setUnseenBelow(true);
+  }, [list.length, lastId, typingIn(c.id).length]);
+
+  useEffect(() => {
+    if (!top.current) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting && box?.more && !box.loading && list.length) {
+        anchor.current = scroller.current.scrollHeight - scroller.current.scrollTop;
+        loadMessages(c.id, true);
+      }
+    }, { root: scroller.current, rootMargin: "200px 0px 0px" });
+    io.observe(top.current);
+    return () => io.disconnect();
+  }, [c.id, box?.more, box?.loading, list.length]);
+
+  const onScroll = () => {
+    const el = scroller.current;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (stick.current) setUnseenBelow(false);
+  };
+  const jump = (id) => {
+    const el = document.getElementById("m-" + id);
+    if (!el) return toast("That message is further back. Scroll up to load it.");
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600);
+  };
+  const typers = typingIn(c.id).map((id) => displayName(s.users[id]));
+
+  return html`<div class="messages-wrap">
+    <div class="messages" ref=${scroller} onScroll=${onScroll} role="log" aria-label=${`Messages in ${title}`} aria-live="polite" aria-relevant="additions" tabindex="0">
+      <div ref=${top} class="sentinel"/>
+      ${box?.loading && html`<div class="loading-more"><span class="spinner sm"/>Loading messages…</div>`}
+      ${box?.error && html`<div class="load-error" role="alert"><${Icon} name="alert" size=${18}/>${box.error}
+        <button class="btn btn-ghost sm" onClick=${() => loadMessages(c.id, list.length > 0)}>Try again</button></div>`}
+      ${box && !box.more && !box.loading && html`<${ChatStart} c=${c} title=${title}/>`}
+      ${rows.map(({ m, head, day }) => html`
+        ${day && html`<div class="day" role="separator"><span>${dayLabel(Date.parse(m.created_at))}</span></div>`}
+        <${Message} key=${m.id} m=${m} head=${head} c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump}/>`)}
+    </div>
+    ${unseenBelow && html`<button class="new-below" onClick=${() => { scroller.current.scrollTop = scroller.current.scrollHeight; setUnseenBelow(false); }}>New messages <${Icon} name="next" size=${14}/></button>`}
+    <div class="typing" aria-live="polite">${typers.length > 0 && html`<span class="dots" aria-hidden="true"><i/><i/><i/></span>${typingText(typers)}`}</div>
+  </div>`;
+}
+
+function ChatStart({ c, title }) {
+  const s = useStore();
+  const other = dmOther(c);
+  return html`<div class="chat-start">
+    <${ConvoIcon} c=${c} size=${72}/>
+    <h2>${title}</h2>
+    <p>${c.kind === "group" ? html`Welcome to the beginning of the <b>${title}</b> group.`
+      : html`This is the beginning of your direct message history with <b>${displayName(s.users[other])}</b>.`}</p>
+  </div>`;
+}
+
+function Message({ m, head, c, onReply, editing, setEditing, jump }) {
+  const s = useStore();
+  const author = s.users[m.author_id] || { username: "deleted", display_name: "Deleted account" };
+  const mine = m.author_id === s.user.id;
+  const [palette, setPalette] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const [sel, setSel] = useState(false); // touch screens: tap a message to show its actions
+  const time = stamp(m.created_at);
+
+  if (m.kind === "system") {
+    return html`<div class="msg system" id=${"m-" + m.id}>
+      <span class="sys-icon"><${Icon} name=${/left|removed/.test(m.body) ? "logout" : /renamed|name/.test(m.body) ? "edit" : "userPlus"} size=${16}/></span>
+      <p><button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button> ${m.body} <time datetime=${m.created_at} title=${time}>${clock(Date.parse(m.created_at))}</time></p>
+    </div>`;
+  }
+  if (s.blocked[m.author_id] && !reveal) {
+    return html`<div class="msg blocked-msg" id=${"m-" + m.id}><${Icon} name="block" size=${16}/>Message from someone you blocked.
+      <button class="link" onClick=${() => setReveal(true)}>Show</button></div>`;
+  }
+  const parent = m.reply_to && s.msgs[c.id]?.list.find((x) => x.id === m.reply_to);
+  const reacts = m.pending ? [] : reactionsFor(m.id);
+  const react = (emoji) => { setPalette(false); run(() => toggleReaction(m.id, emoji)); };
+  const remove = async () => {
+    if (await confirmAction({ title: "Delete message?", text: "It's removed for everyone in this chat.", confirm: "Delete", danger: true })) run(() => deleteMessage(c.id, m.id));
+  };
+
+  return html`<article class=${"msg" + (head ? " head" : "") + (m.pending ? " pending " + m.pending : "") + (editing ? " editing" : "") + (sel ? " sel" : "")} id=${"m-" + m.id}
+      aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,textarea,input")) setSel(!sel); }}>
+    ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
+      <${Icon} name="reply" size=${14}/>${parent ? html`<${Avatar} user=${s.users[parent.author_id]} size=${16}/><b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || (parent.media_kind === "video" ? "Video" : "Picture")}</span>`
+        : html`<span class="muted">Original message isn't loaded</span>`}</button>`}
+    <div class="msg-row">
+      <div class="gutter">${head ? html`<${Avatar} user=${author} size=${40} onClick=${() => openProfile(m.author_id)} decorative/>`
+        : html`<time class="side-time" datetime=${m.created_at} title=${time}>${clock(Date.parse(m.created_at))}</time>`}</div>
+      <div class="msg-main">
+        ${head && html`<p class="msg-meta"><button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>
+          <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
+        ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
+          : m.body && html`<p class="body">${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}</p>`}
+        ${m.media_kind && html`<${Attachment} m=${m}/>`}
+        ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
+        ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
+          <button class="link" onClick=${() => retrySend(c.id, m.id)}>Retry</button> · <button class="link" onClick=${() => discard(c.id, m.id)}>Delete</button></p>`}
+        ${reacts.length > 0 && html`<div class="reactions">${reacts.map((r) => html`<button class=${"reaction" + (r.mine ? " mine" : "")} aria-pressed=${String(r.mine)}
+            title=${r.users.map((id) => displayName(s.users[id])).join(", ")} aria-label=${`${r.emoji} ${r.count}, ${r.mine ? "remove your reaction" : "react"}`}
+            onClick=${() => react(r.emoji)}><span>${r.emoji}</span>${r.count}</button>`)}
+          <button class="reaction add" onClick=${() => setPalette(!palette)} aria-label="Add reaction"><${Icon} name="smile" size=${16}/></button></div>`}
+        ${palette && html`<${Palette} onPick=${react} onClose=${() => setPalette(false)}/>`}
+      </div>
+      ${!m.pending && !editing && html`<div class="tools" role="toolbar" aria-label="Message actions">
+        ${QUICK.slice(0, 3).map((e) => html`<button onClick=${() => react(e)} aria-label=${`React with ${e}`} title=${`React ${e}`}>${e}</button>`)}
+        <button onClick=${() => setPalette(!palette)} aria-label="Add reaction" title="Add reaction"><${Icon} name="smile" size=${18}/></button>
+        <button onClick=${() => { onReply(m); document.getElementById("composer")?.focus(); }} aria-label="Reply" title="Reply"><${Icon} name="reply" size=${18}/></button>
+        ${mine && m.body && html`<button onClick=${() => setEditing(m.id)} aria-label="Edit" title="Edit"><${Icon} name="edit" size=${18}/></button>`}
+        ${m.body && html`<button onClick=${() => navigator.clipboard?.writeText(m.body).then(() => toast("Copied"))} aria-label="Copy text" title="Copy text"><${Icon} name="copy" size=${18}/></button>`}
+        ${mine && html`<button class="danger" onClick=${remove} aria-label="Delete" title="Delete"><${Icon} name="trash" size=${18}/></button>`}
+      </div>`}
+    </div>
+  </article>`;
+}
+
+function Palette({ onPick, onClose }) {
+  const ref = useFocusTrap(onClose);
+  useEffect(() => {
+    const away = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, []);
+  return html`<div class="palette" ref=${ref} role="dialog" aria-label="Pick a reaction" tabindex="-1">
+    ${[...QUICK, ...MORE].map((e) => html`<button onClick=${() => onPick(e)} aria-label=${e}>${e}</button>`)}
+  </div>`;
+}
+
+function Attachment({ m }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const box = fitBox(m.media_w, m.media_h);
+  const style = `width:${box.w}px;aspect-ratio:${box.w}/${box.h}`;
+  if (failed) return html`<div class="attach missing" style=${style}><${Icon} name="alert"/><span>This file isn't available any more.</span></div>`;
+  if (m.media_kind === "video") {
+    const src = m.localURL || mediaURL(m.media_path, "video");
+    return html`<video class="attach" style=${style} src=${src} controls playsinline preload="metadata"
+      poster=${m.localURL ? undefined : mediaURL(m.media_path, "video", "poster")} onError=${() => !m.localURL && setFailed(true)} aria-label="Video attachment"/>`;
+  }
+  const src = m.localURL || mediaURL(m.media_path, "image", "thumb");
+  return html`<button class="attach" style=${style} onClick=${() => !m.pending && setOpen(true)} aria-label="Open picture">
+      <img src=${src} alt=${m.body ? `Picture: ${m.body.slice(0, 80)}` : "Picture"} loading="lazy" onError=${() => !m.localURL && setFailed(true)}/>
+    </button>
+    ${open && html`<${Sheet} title="Picture" onClose=${() => setOpen(false)} wide>
+      <img class="lightbox" src=${mediaURL(m.media_path, "image")} alt=${m.body ? `Picture: ${m.body.slice(0, 80)}` : "Picture"}/>
+      <p class="center"><a class="link" href=${mediaURL(m.media_path, "image")} target="_blank" rel="noopener noreferrer">Open original</a></p>
+    <//>`}`;
+}
+
+function EditBox({ m, c, done }) {
+  const [text, setText] = useState(m.body);
+  const ref = useRef();
+  useEffect(() => { const t = ref.current; t.focus(); t.setSelectionRange(t.value.length, t.value.length); grow(t); }, []);
+  const save = () => {
+    if (!text.trim()) return remove();
+    run(() => editMessage(c.id, m.id, text)); done();
+  };
+  const remove = async () => {
+    if (await confirmAction({ title: "Delete message?", text: "An empty message is deleted for everyone.", confirm: "Delete", danger: true })) run(() => deleteMessage(c.id, m.id));
+    done();
+  };
+  return html`<div class="edit-box">
+    <textarea ref=${ref} class="input" rows="1" value=${text} maxLength="4000" aria-label="Edit message"
+      onInput=${(e) => { setText(e.target.value); grow(e.target); }}
+      onKeyDown=${(e) => { if (e.key === "Escape") { e.stopPropagation(); done(); } if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } }}/>
+    <p class="fine">Escape to <button class="link" onClick=${done}>cancel</button> · Enter to <button class="link" onClick=${save}>save</button></p>
+  </div>`;
+}
+const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 240) + "px"; };
+
+// ---------- Composer ----------
+function Composer({ c, title, reply, setReply, setEditing }) {
+  const s = useStore();
+  const [text, setText] = useState(() => drafts[c.id] || "");
+  const [files, setFiles] = useState([]); // { file, url }
+  const [drag, setDrag] = useState(false);
+  const ta = useRef(), picker = useRef();
+  useEffect(() => { drafts[c.id] = text; }, [text]);
+  useEffect(() => () => files.forEach((f) => URL.revokeObjectURL(f.url)), []);
+  useEffect(() => { if (reply) ta.current?.focus(); }, [reply]);
+
+  const addFiles = (list) => {
+    const next = [...files];
+    for (const f of list) {
+      const video = f.type.startsWith("video/"), image = /^image\/(gif|png|jpeg|webp)$/.test(f.type);
+      if (!video && !image) { toast(`${f.name}: only pictures (GIF, PNG, JPG, WebP) and videos can be sent.`, "error"); continue; }
+      if (f.size > (video ? MAX_VIDEO : MAX_IMAGE)) { toast(`${f.name} is too big. Pictures up to 10 MB, videos up to 100 MB.`, "error"); continue; }
+      if (next.length >= MAX_FILES) { toast(`Up to ${MAX_FILES} files at once.`, "error"); break; }
+      next.push({ file: f, url: URL.createObjectURL(f) });
+    }
+    setFiles(next);
+  };
+  const submit = () => {
+    if (!text.trim() && !files.length) return;
+    if (text.length > 4000) return toast("Messages can be up to 4,000 characters.", "error");
+    send(c.id, { text, files: files.map((f) => f.file), replyTo: reply?.id || null });
+    files.forEach((f) => URL.revokeObjectURL(f.url));
+    setText(""); setFiles([]); setReply(null);
+    requestAnimationFrame(() => ta.current && grow(ta.current));
+  };
+  const onKey = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    else if (e.key === "Escape" && reply) setReply(null);
+    else if (e.key === "ArrowUp" && !text) {
+      const last = [...(s.msgs[c.id]?.list || [])].reverse().find((m) => m.author_id === s.user.id && m.body && !m.pending);
+      if (last) { e.preventDefault(); setEditing(last.id); }
+    }
+  };
+  const replyTo = reply && s.users[reply.author_id];
+  return html`<div class=${"composer" + (drag ? " drag" : "")}
+      onDragOver=${(e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDrag(true); } }}
+      onDragLeave=${() => setDrag(false)}
+      onDrop=${(e) => { e.preventDefault(); setDrag(false); addFiles([...e.dataTransfer.files]); }}>
+    ${reply && html`<div class="composer-bar">Replying to <b>${displayName(replyTo)}</b>
+      <button class="icon-btn sm" onClick=${() => setReply(null)} aria-label="Cancel reply"><${Icon} name="x" size=${16}/></button></div>`}
+    ${files.length > 0 && html`<ul class="staged" aria-label="Files to send">${files.map((f, i) => html`<li key=${f.url}>
+      ${f.file.type.startsWith("video/") ? html`<video src=${f.url} muted/>` : html`<img src=${f.url} alt=""/>`}
+      <span class="staged-name">${f.file.name}</span>
+      <button class="staged-x" onClick=${() => { URL.revokeObjectURL(f.url); setFiles(files.filter((_, j) => j !== i)); }} aria-label=${`Remove ${f.file.name}`}><${Icon} name="x" size=${14}/></button>
+    </li>`)}</ul>`}
+    <div class="composer-row">
+      <button class="icon-btn" onClick=${() => picker.current.click()} aria-label="Attach pictures or videos" title="Attach pictures or videos"><${Icon} name="attach" size=${20}/></button>
+      <input ref=${picker} type="file" accept="image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden
+        onChange=${(e) => { addFiles([...e.target.files]); e.target.value = ""; }}/>
+      <textarea id="composer" ref=${ta} rows="1" value=${text} placeholder=${`Message ${c.kind === "group" ? title : "@" + (s.users[dmOther(c)]?.username || title)}`}
+        aria-label=${`Message ${title}`} maxLength="4000"
+        onInput=${(e) => { setText(e.target.value); grow(e.target); if (e.target.value) sendTyping(c.id); }}
+        onKeyDown=${onKey}
+        onPaste=${(e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } }}/>
+      <button class="send" onClick=${submit} disabled=${!text.trim() && !files.length} aria-label="Send"><${Icon} name="send" size=${20}/></button>
+    </div>
+    ${drag && html`<div class="drop-hint" aria-hidden="true">Drop to attach</div>`}
+  </div>`;
+}
+const drafts = {};

@@ -1,79 +1,40 @@
-// App frame: the route switch, the tab bar on phones and the side panel on wide screens.
+// App frame: picks the screen for the account's state, then lays out the chat list beside the page.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
-import { store, useStore, unreadCount, requestCount, storiesByUser } from "../store.js";
+import { useStore, boot, retry, auth, removedFrom, S } from "../store.js";
 import { useRoute, go } from "../router.js";
-import { Avatar, Toasts, ConfirmHost } from "../ui/kit.js";
-import { TopBar } from "../ui/topbar.js";
+import { Toasts, ConfirmHost, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { Welcome, SignUp, SignIn, Wordmark } from "./auth.js";
-import { Onboarding } from "./onboarding.js";
-import { Camera } from "./camera.js";
-import { Chats, Chat, SnapViewer } from "./chats.js";
-import { Stories, StoryViewer } from "./stories.js";
-import { Friends, Search } from "./friends.js";
-import { MyProfile, UserProfile, Settings } from "./profile.js";
-
-const NAV = [
-  { name: "chats", label: "Chats", icon: "chat" },
-  { name: "camera", label: "Camera", icon: "camera" },
-  { name: "stories", label: "Stories", icon: "stories" },
-];
+import { AuthScreen, SetupScreen, ResetPassword, Logo } from "./auth.js";
+import { Sidebar } from "./sidebar.js";
+import { FriendsPage } from "./friends.js";
+import { ChatPage } from "./chat.js";
+import { SettingsPage } from "./settings.js";
+import { ProfileHost, PickerHost, SwitcherHost } from "./people.js";
+import { convoTitle } from "../lib/format.js";
 
 export function App() {
-  const route = useRoute();
   const s = useStore();
-  const wide = useMedia("(min-width: 1100px)");
+  const route = useRoute();
+  useEffect(() => { boot(); }, []);
+  const removed = removedFrom.use();
+  useEffect(() => {
+    if (removed === undefined) return;
+    toast(removed ? `You were removed from ${convoTitle(removed, S.users, S.user?.id)}.` : "You were removed from a group.");
+    removedFrom.set(undefined);
+    if (route.name === "c") go("#/");
+  }, [removed]);
 
-  useEffect(() => { const t = setInterval(() => store.tidy(), 60e3); return () => clearInterval(t); }, []);
+  let screen;
+  if (s.status === "loading") screen = html`<main class="splash" aria-busy="true"><${Logo} big/><span class="spinner" aria-label="Loading"/></main>`;
+  else if (s.status === "error") screen = html`<main class="splash">
+      <${Logo} big/><p class="splash-msg" role="alert">${s.error}</p>
+      <div class="row-btns"><button class="btn btn-sun" onClick=${retry}>Try again</button>
+      ${s.user && html`<button class="btn btn-ghost" onClick=${() => auth.signOut()}>Sign out</button>`}</div></main>`;
+  else if (s.status === "signedOut") screen = html`<${AuthScreen}/>`;
+  else if (s.status === "needsProfile") screen = html`<${SetupScreen}/>`;
+  else screen = html`<${Layout} route=${route}/>`;
 
-  if (!s) {
-    const screen = route.name === "signup" ? html`<${SignUp}/>` : route.name === "signin" ? html`<${SignIn}/>` : html`<${Welcome}/>`;
-    return html`${screen}<${Toasts}/>`;
-  }
-  if (!s.onboarded) return html`<${Onboarding}/><${Toasts}/>`;
-
-  const name = ["", "welcome", "signup", "signin"].includes(route.name) ? "camera" : route.name; // signed in: the camera is home
-  const screens = {
-    camera: () => html`<${Camera} key=${"cam" + (route.query.to || "")} query=${route.query}/>`,
-    chats: () => html`<${Chats}/>`,
-    chat: () => html`<${Chat} key=${route.param} id=${route.param}/>`,
-    stories: () => html`<${Stories}/>`,
-    friends: () => html`<${Friends} tab=${route.param || ""}/>`,
-    search: () => html`<${Search}/>`,
-    profile: () => html`<${MyProfile}/>`,
-    u: () => html`<${UserProfile} key=${route.param} id=${route.param}/>`,
-    settings: () => html`<${Settings}/>`,
-  };
-  let screen = (screens[name] || (() => html`<${NotFound}/>`))();
-  // Wide screens: the chat list stays beside the open conversation.
-  if (wide && (name === "chats" || name === "chat")) {
-    screen = html`<div class="split"><div class="split-list"><${Chats}/></div><div class="split-main">${name === "chat" ? screen : html`<${PickChat}/>`}</div></div>`;
-  }
-  const unread = Object.keys(s.convos).filter((id) => !s.blocked[id]).reduce((n, id) => n + unreadCount(s, id), 0);
-  const freshStories = [...storiesByUser(s)].filter(([id, items]) => id !== s.me.id && items.some((i) => !s.seen[i.id])).length;
-  const badge = { chats: unread, stories: freshStories };
-  const active = name === "chat" ? "chats" : name;
-
-  return html`<div class=${`app on-${name}`}>
-    <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
-    <aside class="side" aria-label="4dm">
-      <div class="side-head"><${Wordmark}/><span class="demo-pill" title="Nothing leaves this device">Demo</span></div>
-      <nav class="side-nav" aria-label="Main">
-        ${[...NAV, { name: "friends", label: "Friends", icon: "friends" }, { name: "profile", label: "Profile", icon: "user" }, { name: "settings", label: "Settings", icon: "settings" }].map((n) => html`
-          <a href=${"#/" + n.name} class=${"side-link" + (active === n.name ? " on" : "")} aria-current=${active === n.name ? "page" : undefined}>
-            <${Icon} name=${n.icon}/><span>${n.label}</span>
-            ${(n.name === "friends" ? requestCount(s) : badge[n.name]) > 0 && html`<span class="badge">${n.name === "friends" ? requestCount(s) : badge[n.name]}</span>`}
-          </a>`)}
-      </nav>
-      <button class="side-me" onClick=${() => go("#/profile")}><${Avatar} user=${s.me} size=${40}/><span><b>${s.me.name}</b><small>@${s.me.username}</small></span></button>
-    </aside>
-    <main id="main" class="main" tabindex="-1">${screen}</main>
-    <nav class="tabbar" aria-label="Main">
-      ${NAV.map((n) => html`<a href=${"#/" + n.name} class=${"tab" + (active === n.name ? " on" : "") + (n.name === "camera" ? " tab-cam" : "")} aria-current=${active === n.name ? "page" : undefined}>
-        <${Icon} name=${n.icon}/><span>${n.label}</span>${badge[n.name] > 0 && html`<span class="badge">${badge[n.name]}</span>`}</a>`)}
-    </nav>
-    <${SnapViewer}/><${StoryViewer}/><${ConfirmHost}/><${Toasts}/>
-  </div>`;
+  return html`${screen}<${ResetPassword}/><${ConfirmHost}/><${Toasts}/>`;
 }
 
 function useMedia(q) {
@@ -82,13 +43,29 @@ function useMedia(q) {
   return on;
 }
 
-function PickChat() {
-  return html`<div class="empty pick-chat"><div class="empty-icon"><${Icon} name="chat" size=${28}/></div><h2>Pick a chat</h2><p>Or open the camera to send a snap.</p>
-    <button class="btn primary" onClick=${() => go("#/camera")}><${Icon} name="camera" size=${18}/>Open camera</button></div>`;
+function Layout({ route }) {
+  const s = useStore();
+  const phone = useMedia("(max-width: 859px)");
+  const name = route.name || "home";
+  // Phones show one thing at a time; on the home screen that's the chat list.
+  if (phone && name === "home") return html`<div class="layout view-home">
+    <main id="main" class="main" tabindex="-1"><${NetBar}/><${Sidebar} active="home"/></main>
+    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>
+  </div>`;
+  const page = name === "c" && route.param ? html`<${ChatPage} key=${route.param} cid=${route.param}/>`
+    : name === "settings" ? html`<${SettingsPage}/>`
+    : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;
+  return html`<div class=${"layout view-" + name}>
+    <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
+    ${!phone && html`<${Sidebar} active=${name === "c" ? route.param : name}/>`}
+    <main id="main" class="main" tabindex="-1"><${NetBar}/>${page}</main>
+    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>
+  </div>`;
 }
 
-function NotFound() {
-  return html`<section class="screen"><${TopBar} title="Not found" back/><div class="screen-body">
-    <div class="empty"><div class="empty-icon"><${Icon} name="alert" size=${28}/></div><h2>That page doesn't exist</h2>
-    <button class="btn primary" onClick=${() => go("#/camera")}>Go to the camera</button></div></div></section>`;
+function NetBar() {
+  const s = useStore();
+  if (!s.online) return html`<div class="netbar" role="status"><${Icon} name="alert" size=${16}/>You're offline. Messages you send now won't go through until you reconnect.</div>`;
+  if (s.live === "down") return html`<div class="netbar" role="status"><span class="spinner sm"/>Reconnecting…</div>`;
+  return null;
 }

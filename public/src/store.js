@@ -1,193 +1,553 @@
-// The demo backend. Everything lives in this browser: account data in localStorage, media in
-// IndexedDB (lib/media.js). To go live, these actions are the seam: each one becomes a call to
-// the real service (see README, "Going live"). Screens only use `store.*` and `useStore`.
+// 4dm's data layer. Accounts, chats and live updates come from Supabase (4leaf's project, dm_* tables);
+// attachments go straight from the browser to Cloudinary through the dm-media function.
+// Screens read state with useStore() and change things only through `store.*`.
 import { useState, useEffect } from "./vendor/preact-htm.js";
-import { seedWorld } from "./lib/seed.js";
-import { liveItems, pruneMessages, STORY_TTL } from "./lib/rules.js";
-import { deleteMedia, forgetURL } from "./lib/media.js";
+import { signal } from "./ui/kit.js";
 
-const KEY = "4dm:v1";
-const ACCOUNTS = `${KEY}:accounts`, SESSION = `${KEY}:session`, acctKey = (id) => `${KEY}:acct:${id}`;
-const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+export const SUPABASE_URL = "https://vnserqkirzpuxnnqmouc.supabase.co";
+// A publishable key is meant to be public; row level security in the database is what protects data.
+const SUPABASE_KEY = "sb_publishable_kkCG90DbyPug8iFlqDapfA_gbv92MMR";
+export const sb = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: "4dm-auth" } }) || null;
 
-const read = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
-let state = null; // the signed-in demo account's data, or null
-let saveError = null;
+const PROFILE = "id,username,display_name,avatar_url,bio,banned_at";
+const MSG = "id,conversation_id,author_id,kind,body,media_path,media_kind,media_w,media_h,reply_to,created_at,edited_at";
+const PAGE = 50;
+
+const blank = () => ({
+  user: null, // the signed-in account
+  me: null, // their 4leaf profile
+  settings: { dm_from: "friends", discoverable: true },
+  users: {}, // id -> profile
+  rel: {}, // other person's id -> { id: friendship row id, state: "friend" | "incoming" | "outgoing", at }
+  blocked: {}, // ids you blocked (4leaf's block list)
+  convos: {}, // id -> conversation with members[], unread and last_* fields
+  members: {}, // member row id -> { conversation_id, user_id }, to read live removals
+  msgs: {}, // conversation id -> { list, more, loading, error }
+  reactions: {}, // "message|user|emoji" -> reaction row
+  typing: {}, // conversation id -> { user id: expires at }
+});
+export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
+export const recovery = signal(false); // opened a password reset link
+
 const listeners = new Set();
-
-function save() {
-  if (!state) return;
-  try { localStorage.setItem(acctKey(state.me.id), JSON.stringify(state)); saveError = null; }
-  catch (e) { saveError = e; } // usually storage full; screens show it through store.saveError()
+let queued = false;
+/** Re-render on the next frame; many live updates in a row become one render. */
+function notify() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; listeners.forEach((l) => l()); titleBadge(); });
 }
-// Copy-on-write: listeners compare by reference, so every change makes a new top-level object.
-function update(fn) {
-  const next = structuredClone(state);
-  fn(next);
-  state = next;
-  save();
-  listeners.forEach((l) => l(state));
-}
-
-/** Re-render when the store changes. `pick` narrows what the component reads. */
-export function useStore(pick = (s) => s) {
+export function useStore() {
   const [, force] = useState(0);
-  useEffect(() => {
-    const l = () => force((x) => x + 1);
-    listeners.add(l);
-    return () => listeners.delete(l);
-  }, []);
-  return pick(state);
+  useEffect(() => { const l = () => force((x) => x + 1); listeners.add(l); return () => listeners.delete(l); }, []);
+  return S;
 }
 
-const DEFAULT_SETTINGS = {
-  readReceipts: true,
-  messageMe: "friends", // friends | everyone
-  storyAudience: "friends", // friends | me
-  discoverable: true,
-  deleteChats: "24h", // 24h | view | never
-  snapSeconds: 5,
-};
+/** Plain-language error text for screens. */
+export function errText(e) {
+  const m = e?.message || String(e || "");
+  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "Can't reach 4dm. Check your connection and try again.";
+  if (/row-level security|permission denied/i.test(m)) return "You can't do that here.";
+  if (/JWT|not authenticated|Auth session missing/i.test(m)) return "Your sign-in ran out. Sign in again.";
+  return m || "Something went wrong. Try again.";
+}
 
-const mediaIn = (s) => [
-  ...Object.values(s.convos).flat().map((m) => m.mediaId),
-  ...s.stories.map((i) => i.mediaId),
-].filter(Boolean);
+// ---------- Starting up and signing in ----------
+let loadSeq = 0, channel = null;
+export async function boot() {
+  if (!sb) { S.status = "error"; S.error = "4dm couldn't load. Refresh the page."; return notify(); }
+  addEventListener("online", () => { S.online = true; notify(); });
+  addEventListener("offline", () => { S.online = false; notify(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.openCid) markRead(S.openCid, true); });
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") recovery.set(true);
+    // Supabase calls this inside its own lock: start loading afterwards.
+    if ((session?.user?.id || null) !== (S.user?.id || null)) setTimeout(() => load(session?.user || null), 0);
+  });
+  const { data } = await sb.auth.getSession();
+  if (loadSeq === 0) await load(data.session?.user || null);
+}
 
-function dropMedia(ids) { ids.forEach((id) => { forgetURL(id); deleteMedia(id); }); }
-
-export const store = {
-  get: () => state,
-  saveError: () => saveError,
-  accounts: () => read(ACCOUNTS, []),
-
-  /** Restore the last demo account used in this browser. */
-  restore() {
-    const id = read(SESSION, null);
-    const data = id && read(acctKey(id), null);
-    state = data ? { ...data, settings: { ...DEFAULT_SETTINGS, ...data.settings } } : null;
-    if (state) store.tidy();
-    return state;
-  },
-
-  createAccount({ name, username, emoji, hue }) {
-    const me = { id: uid(), name: name.trim(), username, emoji, hue, bio: "", createdAt: Date.now() };
-    state = { me, settings: { ...DEFAULT_SETTINGS }, onboarded: false, tips: {}, ...seedWorld(me.id) };
-    save();
-    if (saveError) { state = null; throw new Error("This browser won't let 4dm save data (private mode or storage full)."); }
-    localStorage.setItem(ACCOUNTS, JSON.stringify([...store.accounts(), { id: me.id, name: me.name, username, emoji, hue }]));
-    localStorage.setItem(SESSION, JSON.stringify(me.id));
-    store.tidy();
-    listeners.forEach((l) => l(state));
-  },
-  signIn(id) {
-    localStorage.setItem(SESSION, JSON.stringify(id));
-    store.restore();
-    listeners.forEach((l) => l(state));
-  },
-  signOut() {
-    localStorage.removeItem(SESSION);
-    state = null;
-    listeners.forEach((l) => l(state));
-  },
-  deleteAccount() {
-    const id = state.me.id;
-    dropMedia(mediaIn(state));
-    localStorage.removeItem(acctKey(id));
-    localStorage.setItem(ACCOUNTS, JSON.stringify(store.accounts().filter((a) => a.id !== id)));
-    store.signOut();
-  },
-
-  updateProfile(patch) {
-    update((s) => { Object.assign(s.me, patch); });
-    localStorage.setItem(ACCOUNTS, JSON.stringify(store.accounts().map((a) => a.id === state.me.id
-      ? { id: a.id, name: state.me.name, username: state.me.username, emoji: state.me.emoji, hue: state.me.hue } : a)));
-  },
-  updateSettings: (patch) => update((s) => { Object.assign(s.settings, patch); }),
-  setFlag: (key, value = true) => update((s) => { s[key] = value; }),
-  dismissTip: (key) => update((s) => { s.tips[key] = true; }),
-
-  /** Expired stories and old chats go. Runs on load and every minute. */
-  tidy(now = Date.now()) {
-    if (!state) return;
-    const before = mediaIn(state);
-    update((s) => {
-      s.stories = s.stories.filter((i) => i.createdAt + STORY_TTL > now);
-      for (const f of Object.keys(s.convos)) s.convos[f] = pruneMessages(s.convos[f], s.settings.deleteChats === "view" ? "never" : s.settings.deleteChats, s.me.id, now);
-    });
-    const after = new Set(mediaIn(state));
-    dropMedia(before.filter((id) => !after.has(id)));
-  },
-
-  // ---- Chats ----
-  /** Opening a chat marks their text messages viewed. */
-  viewChat: (fid) => update((s) => { (s.convos[fid] || []).forEach((m) => { if (m.from !== s.me.id && m.kind === "text" && !m.viewedAt) m.viewedAt = Date.now(); }); }),
-  /** With "delete after viewing", viewed messages go when you leave the chat. */
-  leaveChat(fid) {
-    if (state?.settings.deleteChats !== "view" || !state.convos[fid]) return;
-    const before = mediaIn(state);
-    update((s) => { s.convos[fid] = pruneMessages(s.convos[fid], "view", s.me.id); });
-    const after = new Set(mediaIn(state));
-    dropMedia(before.filter((id) => !after.has(id)));
-  },
-  sendText(fid, text) {
-    update((s) => { (s.convos[fid] ||= []).push({ id: uid(), from: s.me.id, kind: "text", text, createdAt: Date.now(), status: "local" }); });
-  },
-  /** Photo/video to friends and/or your story. Kept on this device only (status "local"). */
-  sendMedia({ to = [], story = false, kind, mediaId, caption = "", seconds }) {
-    update((s) => {
-      const now = Date.now();
-      for (const fid of to) (s.convos[fid] ||= []).push({ id: uid(), from: s.me.id, kind, mediaId, caption, seconds, createdAt: now, status: "local" });
-      if (story) s.stories.push({ id: uid(), userId: s.me.id, kind, mediaId, caption, createdAt: now });
-    });
-  },
-  /** View-once: a received snap is opened, then its media is gone. */
-  openSnap(fid, mid) {
-    const m = state.convos[fid]?.find((x) => x.id === mid);
-    update((s) => { const x = s.convos[fid].find((y) => y.id === mid); x.openedAt = x.viewedAt = Date.now(); delete x.mediaId; delete x.art; });
-    if (m?.mediaId) dropMedia([m.mediaId]);
-  },
-  toggleSave: (fid, mid) => update((s) => { const m = s.convos[fid].find((x) => x.id === mid); m.saved = !m.saved; }),
-  deleteMessage(fid, mid) {
-    const m = state.convos[fid]?.find((x) => x.id === mid);
-    update((s) => { s.convos[fid] = s.convos[fid].filter((x) => x.id !== mid); });
-    if (m?.mediaId && !state.stories.some((i) => i.mediaId === m.mediaId)) dropMedia([m.mediaId]);
-  },
-
-  // ---- Stories ----
-  markSeen: (itemId) => update((s) => { s.seen[itemId] ||= Date.now(); }),
-  deleteStoryItem(itemId) {
-    const it = state.stories.find((i) => i.id === itemId);
-    update((s) => { s.stories = s.stories.filter((i) => i.id !== itemId); });
-    if (it?.mediaId && !Object.values(state.convos).flat().some((m) => m.mediaId === it.mediaId)) dropMedia([it.mediaId]);
-  },
-
-  // ---- Friends ----
-  sendRequest: (id) => update((s) => { s.requests.outgoing[id] = Date.now(); }),
-  cancelRequest: (id) => update((s) => { delete s.requests.outgoing[id]; }),
-  acceptRequest: (id) => update((s) => { delete s.requests.incoming[id]; s.friends[id] = Date.now(); }),
-  declineRequest: (id) => update((s) => { delete s.requests.incoming[id]; }),
-  removeFriend: (id) => update((s) => { delete s.friends[id]; }),
-  block: (id) => update((s) => {
-    s.blocked[id] = Date.now();
-    delete s.friends[id]; delete s.requests.incoming[id]; delete s.requests.outgoing[id];
-  }),
-  unblock: (id) => update((s) => { delete s.blocked[id]; }),
-};
-
-// ---- Read helpers used across screens ----
-export const userById = (s, id) => (id === s.me.id ? s.me : s.users[id]);
-export const isFriend = (s, id) => !!s.friends[id];
-export const friendList = (s) => Object.keys(s.friends).filter((id) => s.users[id] && !s.blocked[id]).map((id) => s.users[id]);
-/** Stories you can see: yours, plus your friends'. */
-export function storiesByUser(s, now = Date.now()) {
-  const map = new Map();
-  for (const it of liveItems(s.stories, now)) {
-    if (it.userId !== s.me.id && (!s.friends[it.userId] || s.blocked[it.userId])) continue;
-    if (!map.has(it.userId)) map.set(it.userId, []);
-    map.get(it.userId).push(it);
+async function load(user) {
+  const seq = ++loadSeq;
+  if (channel) { sb.removeChannel(channel); channel = null; }
+  Object.values(typingChans).forEach((c) => sb.removeChannel(c));
+  for (const k of Object.keys(typingChans)) delete typingChans[k];
+  Object.assign(S, blank(), { user, error: null, live: "connecting" });
+  if (!user) { S.status = "signedOut"; return notify(); }
+  S.status = "loading"; notify();
+  try {
+    const { data: me, error } = await sb.from("profiles").select(PROFILE).eq("id", user.id).maybeSingle();
+    if (error) throw error;
+    if (seq !== loadSeq) return;
+    if (!me) { S.status = "needsProfile"; return notify(); }
+    S.me = me; S.users[me.id] = me;
+    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox()]);
+    if (seq !== loadSeq) return;
+    S.status = "ready";
+    subscribe();
+    sweep();
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    S.status = "error"; S.error = errText(e);
   }
-  return map;
+  notify();
 }
-export const unreadCount = (s, fid) => (s.convos[fid] || []).filter((m) => m.from !== s.me.id && (m.kind === "text" ? !m.viewedAt : !m.openedAt)).length;
-export const requestCount = (s) => Object.keys(s.requests.incoming).filter((id) => !s.blocked[id]).length;
+export const retry = () => load(S.user);
+
+export const auth = {
+  signIn: (email, password) => sb.auth.signInWithPassword({ email, password }),
+  // The confirmation email links back here if 4dm.pages.dev is on the project's redirect list (see README).
+  signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } }),
+  reset: (email) => sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin }),
+  setPassword: (password) => sb.auth.updateUser({ password }),
+  signOut: () => sb.auth.signOut(),
+};
+
+// ---------- Profiles and people ----------
+const asking = new Set();
+async function needUsers(ids) {
+  const missing = [...new Set(ids)].filter((id) => id && !S.users[id] && !asking.has(id));
+  if (!missing.length) return;
+  missing.forEach((id) => asking.add(id));
+  try {
+    for (let i = 0; i < missing.length; i += 100) {
+      const { data } = await sb.from("profiles").select(PROFILE).in("id", missing.slice(i, i + 100));
+      (data || []).forEach((p) => { S.users[p.id] = p; });
+    }
+  } finally { missing.forEach((id) => asking.delete(id)); notify(); }
+}
+
+/** First visit with an account that has no 4leaf profile yet: pick a username. */
+export async function createProfile({ username, display_name }) {
+  const { error } = await sb.from("profiles").insert({ id: S.user.id, username, display_name: display_name || null });
+  if (error) throw new Error(error.code === "23505" ? `@${username} is taken. Try another.` : errText(error));
+  await load(S.user);
+}
+/** Name and bio are shared with 4leaf, so a change shows up there too. */
+export async function updateProfile(patch) {
+  const { data, error } = await sb.from("profiles").update(patch).eq("id", S.me.id).select(PROFILE).single();
+  if (error) throw new Error(errText(error));
+  S.me = S.users[data.id] = data; notify();
+}
+
+async function loadSettings() {
+  const { data, error } = await sb.from("dm_settings").select("dm_from,discoverable").eq("user_id", S.user.id).maybeSingle();
+  if (error) throw error;
+  if (data) S.settings = data;
+}
+export async function saveSettings(patch) {
+  const before = S.settings;
+  S.settings = { ...before, ...patch }; notify();
+  const { error } = await sb.from("dm_settings").upsert({ user_id: S.user.id, ...S.settings });
+  if (error) { S.settings = before; notify(); throw new Error(errText(error)); }
+}
+
+// ---------- Friends and blocks ----------
+async function loadRel() {
+  const { data, error } = await sb.from("dm_friendships").select("id,requester,addressee,created_at,accepted_at");
+  if (error) throw error;
+  const me = S.user.id, rel = {};
+  for (const f of data) {
+    const other = f.requester === me ? f.addressee : f.requester;
+    rel[other] = { id: f.id, at: f.accepted_at || f.created_at, state: f.accepted_at ? "friend" : f.requester === me ? "outgoing" : "incoming" };
+  }
+  S.rel = rel;
+  await needUsers(Object.keys(rel));
+}
+async function loadBlocks() {
+  const { data, error } = await sb.from("blocks").select("blocked_id").eq("blocker_id", S.user.id);
+  if (error) throw error;
+  S.blocked = Object.fromEntries(data.map((b) => [b.blocked_id, true]));
+  await needUsers(Object.keys(S.blocked));
+}
+async function rpc(name, args) {
+  const { data, error } = await sb.rpc(name, args);
+  if (error) throw new Error(errText(error));
+  return data;
+}
+export const friends = {
+  async addByName(username) { const r = await rpc("dm_request_username", { uname: username }); await loadRel(); notify(); return r; },
+  async add(id) { const r = await rpc("dm_request", { other: id }); await loadRel(); notify(); return r; },
+  async accept(id) { await rpc("dm_accept", { other: id }); await loadRel(); notify(); },
+  /** Decline, cancel or unfriend: all remove the friendship row. */
+  async remove(id) {
+    const row = S.rel[id];
+    if (!row) return;
+    delete S.rel[id]; notify();
+    const { error } = await sb.from("dm_friendships").delete().eq("id", row.id);
+    if (error) { S.rel[id] = row; notify(); throw new Error(errText(error)); }
+  },
+  async block(id) {
+    const { error } = await sb.from("blocks").insert({ blocker_id: S.user.id, blocked_id: id });
+    if (error && error.code !== "23505") throw new Error(errText(error));
+    S.blocked[id] = true;
+    if (S.rel[id]) await friends.remove(id).catch(() => {});
+    notify();
+  },
+  async unblock(id) {
+    const { error } = await sb.from("blocks").delete().eq("blocker_id", S.user.id).eq("blocked_id", id);
+    if (error) throw new Error(errText(error));
+    delete S.blocked[id]; notify();
+  },
+  async search(q) {
+    const found = await rpc("dm_search", { q });
+    found.forEach((u) => { S.users[u.id] ||= u; });
+    return found;
+  },
+};
+
+// ---------- Conversations ----------
+async function loadInbox() {
+  const [inbox, mem] = await Promise.all([
+    sb.rpc("dm_inbox"),
+    sb.from("dm_members").select("id,conversation_id,user_id,joined_at").order("joined_at"),
+  ]);
+  if (inbox.error) throw inbox.error;
+  if (mem.error) throw mem.error;
+  const convos = {};
+  for (const c of inbox.data) convos[c.id] = { ...c, members: [] };
+  S.members = {};
+  for (const m of mem.data) {
+    S.members[m.id] = m;
+    convos[m.conversation_id]?.members.push(m.user_id);
+  }
+  S.convos = convos;
+  await needUsers(mem.data.map((m) => m.user_id).concat(inbox.data.map((c) => c.last_author)));
+}
+export const convoList = () => Object.values(S.convos).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+export const unreadTotal = () => Object.values(S.convos).reduce((n, c) => n + (c.unread || 0), 0);
+/** The other person in a DM. */
+export const dmOther = (c) => c?.kind === "dm" ? c.members.find((id) => id !== S.user.id) : null;
+
+async function ensureConvo(cid) {
+  if (!S.convos[cid]) await loadInbox();
+  notify();
+  return cid;
+}
+export const chats = {
+  async openDM(userId) { return ensureConvo(await rpc("dm_open_dm", { other: userId })); },
+  async createGroup(ids, name) { return ensureConvo(await rpc("dm_create_group", { people: ids, gname: name || null })); },
+  async addMembers(cid, ids) { await rpc("dm_add_members", { cid, people: ids }); await loadInbox(); notify(); },
+  async rename(cid, name) { await rpc("dm_rename", { cid, gname: name }); S.convos[cid].name = name.trim() || null; notify(); },
+  async kick(cid, uid) { await rpc("dm_kick", { cid, who: uid }); await loadInbox(); notify(); },
+  async leave(cid) { await rpc("dm_leave", { cid }); dropConvo(cid); },
+};
+function dropConvo(cid) {
+  delete S.convos[cid]; delete S.msgs[cid]; leaveTyping(cid);
+  for (const [id, m] of Object.entries(S.members)) if (m.conversation_id === cid) delete S.members[id];
+  notify();
+}
+
+let readTimers = {};
+/** `fresh`: a message just arrived in the open chat, so the server's read mark must move too. */
+export function markRead(cid, fresh = false) {
+  const c = S.convos[cid];
+  if (!c || document.visibilityState !== "visible") return;
+  const had = c.unread;
+  c.unread = 0; notify();
+  if (!had && !fresh) return;
+  clearTimeout(readTimers[cid]);
+  readTimers[cid] = setTimeout(() => { delete readTimers[cid]; sb.rpc("dm_mark_read", { cid }); }, 400);
+}
+
+// ---------- Messages ----------
+const byTime = (a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || a.created_at.localeCompare(b.created_at);
+function put(cid, rows) {
+  const box = S.msgs[cid];
+  if (!box) return;
+  const map = new Map(box.list.map((m) => [m.id, m]));
+  for (const r of rows) { const old = map.get(r.id); map.set(r.id, old?.localURL ? { ...r, localURL: old.localURL } : r); }
+  box.list = [...map.values()].sort(byTime);
+}
+
+export function openChat(cid) {
+  S.openCid = cid;
+  if (!S.msgs[cid]) loadMessages(cid);
+  joinTyping(cid);
+  markRead(cid);
+}
+export function closeChat(cid) {
+  if (S.openCid === cid) S.openCid = null;
+  leaveTyping(cid);
+}
+
+export async function loadMessages(cid, older = false) {
+  const box = (S.msgs[cid] ||= { list: [], more: true, loading: false, error: null });
+  if (box.loading || (older && !box.more)) return;
+  box.loading = true; box.error = null; notify();
+  let q = sb.from("dm_messages").select(MSG).eq("conversation_id", cid).order("created_at", { ascending: false }).limit(PAGE);
+  const oldest = box.list.find((m) => !m.pending);
+  if (older && oldest) q = q.lt("created_at", oldest.created_at);
+  const { data, error } = await q;
+  box.loading = false;
+  if (error) { box.error = errText(error); return notify(); }
+  put(cid, data);
+  box.more = data.length === PAGE;
+  await Promise.all([loadReactions(data.map((m) => m.id)), needUsers(data.map((m) => m.author_id))]);
+  notify();
+}
+async function loadReactions(ids) {
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await sb.from("dm_reactions").select("id,message_id,user_id,emoji").in("message_id", ids.slice(i, i + 100));
+    (data || []).forEach(addReaction);
+  }
+}
+const rkey = (r) => `${r.message_id}|${r.user_id}|${r.emoji}`;
+function addReaction(r) { S.reactions[rkey(r)] = r; }
+/** [{ emoji, count, mine, users }] for a message, in first-reacted order. */
+export function reactionsFor(mid) {
+  const out = new Map();
+  for (const r of Object.values(S.reactions)) {
+    if (r.message_id !== mid) continue;
+    const e = out.get(r.emoji) || { emoji: r.emoji, count: 0, mine: false, users: [] };
+    e.count++; e.users.push(r.user_id); e.mine ||= r.user_id === S.user.id;
+    out.set(r.emoji, e);
+  }
+  return [...out.values()];
+}
+export async function toggleReaction(mid, emoji) {
+  const key = `${mid}|${S.user.id}|${emoji}`, had = S.reactions[key];
+  if (had) {
+    delete S.reactions[key]; notify();
+    const { error } = await sb.from("dm_reactions").delete().eq("message_id", mid).eq("user_id", S.user.id).eq("emoji", emoji);
+    if (error) { S.reactions[key] = had; notify(); throw new Error(errText(error)); }
+  } else {
+    S.reactions[key] = { id: null, message_id: mid, user_id: S.user.id, emoji }; notify();
+    const { data, error } = await sb.from("dm_reactions").insert({ message_id: mid, emoji }).select("id,message_id,user_id,emoji").single();
+    if (error && error.code !== "23505") { delete S.reactions[key]; notify(); throw new Error(errText(error)); }
+    if (data) addReaction(data);
+  }
+}
+
+const uuid = () => crypto.randomUUID();
+/** Sends text and/or files. Each file becomes its own message; the text rides on the first. */
+export function send(cid, { text = "", files = [], replyTo = null }) {
+  const body = text.trim() || null;
+  const now = Date.now();
+  const items = files.length ? files.map((f, i) => ({ file: f, body: i === 0 ? body : null })) : body ? [{ file: null, body }] : [];
+  items.forEach((it, i) => {
+    const local = {
+      id: uuid(), conversation_id: cid, author_id: S.user.id, kind: "text", body: it.body,
+      reply_to: i === 0 ? replyTo : null, created_at: new Date(now + i).toISOString(), pending: "sending",
+      media_kind: it.file ? (it.file.type.startsWith("video/") ? "video" : "image") : null,
+      localURL: it.file ? URL.createObjectURL(it.file) : null, progress: 0, _file: it.file,
+    };
+    S.msgs[cid].list.push(local);
+    deliver(cid, local);
+  });
+  notify();
+}
+export function retrySend(cid, id) {
+  const m = S.msgs[cid]?.list.find((x) => x.id === id);
+  if (m?.pending !== "failed") return;
+  m.pending = "sending"; m.error = null; notify();
+  deliver(cid, m);
+}
+export function discard(cid, id) {
+  const box = S.msgs[cid], m = box?.list.find((x) => x.id === id);
+  if (!m) return;
+  if (m.localURL) URL.revokeObjectURL(m.localURL);
+  box.list = box.list.filter((x) => x !== m); notify();
+}
+async function deliver(cid, m) {
+  let uploaded = null;
+  try {
+    if (m._file) {
+      uploaded = m._uploaded || await uploadFile(m._file, (p) => { m.progress = p; notify(); });
+      m._uploaded = uploaded;
+    }
+    const row = { id: m.id, conversation_id: cid, author_id: S.user.id, body: m.body, reply_to: m.reply_to };
+    if (uploaded) Object.assign(row, { media_path: uploaded.path, media_kind: uploaded.kind, media_w: uploaded.w, media_h: uploaded.h });
+    const { data, error } = await sb.from("dm_messages").insert(row).select(MSG).single();
+    if (error) throw error;
+    Object.assign(m, data, { pending: undefined, _file: undefined, _uploaded: undefined, progress: undefined });
+    put(cid, [m]);
+    const c = S.convos[cid];
+    if (c && data.created_at >= c.last_message_at) Object.assign(c, lastFields(data), { last_message_at: data.created_at });
+  } catch (e) {
+    m.pending = "failed"; m.error = errText(e);
+  }
+  notify();
+}
+
+async function media(body) {
+  const { data, error } = await sb.functions.invoke("dm-media", { body });
+  if (error) {
+    const detail = await error.context?.json?.().catch(() => null);
+    throw new Error(detail?.error || errText(error));
+  }
+  return data;
+}
+async function uploadFile(file, onProgress) {
+  const kind = file.type.startsWith("video/") ? "video" : "image";
+  const signed = await media({ action: "sign", kind, type: file.type, size: file.size });
+  const res = await new Promise((resolve, reject) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(signed.fields)) fd.append(k, v);
+    fd.append("file", file);
+    const x = new XMLHttpRequest();
+    x.open("POST", signed.url);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      let j = null; try { j = JSON.parse(x.responseText); } catch {}
+      if (x.status < 300 && j?.public_id) resolve(j);
+      else reject(new Error(j?.error?.message ? `Upload failed: ${j.error.message}` : `Upload failed (${x.status}).`));
+    };
+    x.onerror = () => reject(new Error("Upload failed. Check your connection."));
+    x.send(fd);
+  });
+  return { path: signed.path, kind, w: res.width || null, h: res.height || null };
+}
+/** Cleans up files from deleted messages (run now and then; it's cheap). */
+function sweep() { media({ action: "sweep" }).catch(() => {}); }
+
+export async function editMessage(cid, id, body) {
+  const m = S.msgs[cid]?.list.find((x) => x.id === id);
+  if (!m || !body.trim() || body.trim() === m.body) return;
+  const before = { body: m.body, edited_at: m.edited_at };
+  Object.assign(m, { body: body.trim(), edited_at: new Date().toISOString() }); notify();
+  const { data, error } = await sb.from("dm_messages").update({ body: body.trim() }).eq("id", id).select(MSG).single();
+  if (error) { Object.assign(m, before); notify(); throw new Error(errText(error)); }
+  put(cid, [data]); notify();
+}
+export async function deleteMessage(cid, id) {
+  const box = S.msgs[cid], m = box?.list.find((x) => x.id === id);
+  if (!m) return;
+  box.list = box.list.filter((x) => x !== m); notify();
+  const { error } = await sb.from("dm_messages").delete().eq("id", id);
+  if (error) { put(cid, [m]); notify(); throw new Error(errText(error)); }
+  if (m.media_path) sweep();
+}
+
+// ---------- Typing ----------
+const typingChans = {};
+let lastTyping = 0;
+async function joinTyping(cid) {
+  if (typingChans[cid]) return;
+  await sb.realtime.setAuth();
+  typingChans[cid] = sb.channel(`dm:${cid}`, { config: { private: true, broadcast: { self: false } } })
+    .on("broadcast", { event: "typing" }, ({ payload }) => {
+      if (!payload?.uid || payload.uid === S.user?.id) return;
+      (S.typing[cid] ||= {})[payload.uid] = Date.now() + 6000;
+      needUsers([payload.uid]); notify();
+      setTimeout(notify, 6100);
+    })
+    .subscribe();
+}
+function leaveTyping(cid) {
+  if (typingChans[cid]) { sb.removeChannel(typingChans[cid]); delete typingChans[cid]; }
+  delete S.typing[cid];
+}
+export function sendTyping(cid) {
+  if (Date.now() - lastTyping < 3000) return;
+  lastTyping = Date.now();
+  typingChans[cid]?.send({ type: "broadcast", event: "typing", payload: { uid: S.user.id } });
+}
+export const typingIn = (cid) => Object.entries(S.typing[cid] || {}).filter(([, t]) => t > Date.now()).map(([id]) => id);
+
+// ---------- Live updates ----------
+function subscribe() {
+  let wasDown = false;
+  channel = sb.channel(`4dm:${S.user.id}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_messages" }, onMessage)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_reactions" }, onReaction)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_members" }, onMember)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_conversations" }, onConvo)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_friendships" }, () => loadRel().then(notify, () => {}))
+    .subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        S.live = "live";
+        if (wasDown) resync();
+        wasDown = false;
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        S.live = "down"; wasDown = true;
+      }
+      notify();
+    });
+}
+/** Back after a dropped connection: anything could have changed, so reload what's on screen. */
+async function resync() {
+  try {
+    await Promise.all([loadInbox(), loadRel()]);
+    for (const cid of Object.keys(S.msgs)) {
+      const pending = S.msgs[cid].list.filter((m) => m.pending);
+      delete S.msgs[cid];
+      if (cid === S.openCid) { await loadMessages(cid); S.msgs[cid].list.push(...pending); }
+    }
+  } catch {}
+  notify();
+}
+
+function onMessage({ eventType, new: n, old: o }) {
+  if (eventType === "DELETE") {
+    for (const [cid, box] of Object.entries(S.msgs)) {
+      const len = box.list.length;
+      box.list = box.list.filter((m) => m.id !== o.id);
+      if (box.list.length !== len) {
+        const c = S.convos[cid], last = box.list.filter((m) => !m.pending).at(-1);
+        if (c && last) Object.assign(c, lastFields(last));
+      }
+    }
+    return notify();
+  }
+  const c = S.convos[n.conversation_id];
+  if (!c) { loadInbox().then(notify, () => {}); return; }
+  if (eventType === "INSERT") {
+    if (n.created_at >= (c.last_message_at || "")) Object.assign(c, lastFields(n), { last_message_at: n.created_at });
+    if (n.author_id !== S.user.id && n.kind === "text") {
+      if (n.conversation_id === S.openCid && document.visibilityState === "visible") markRead(n.conversation_id, true);
+      else c.unread = (c.unread || 0) + 1;
+      if (S.typing[c.id]) delete S.typing[c.id][n.author_id];
+    }
+    // A system line ("added @maya") means the member list changed.
+    if (n.kind === "system") loadInbox().then(notify, () => {});
+    needUsers([n.author_id]);
+  }
+  put(n.conversation_id, [n]);
+  notify();
+}
+const lastFields = (m) => ({ last_body: m.body, last_author: m.author_id, last_kind: m.kind, last_media: m.media_kind });
+
+function onReaction({ eventType, new: n, old: o }) {
+  if (eventType === "DELETE") {
+    for (const [k, r] of Object.entries(S.reactions)) if (r.id === o.id) delete S.reactions[k];
+  } else addReaction(n);
+  notify();
+}
+function onMember({ eventType, new: n, old: o }) {
+  if (eventType === "DELETE") {
+    const m = S.members[o.id];
+    if (!m) return;
+    delete S.members[o.id];
+    if (m.user_id === S.user.id) { removedFrom.set(S.convos[m.conversation_id] || null); dropConvo(m.conversation_id); return; }
+    const c = S.convos[m.conversation_id];
+    if (c) c.members = c.members.filter((id) => id !== m.user_id);
+  } else if (eventType === "INSERT") {
+    if (n.user_id === S.user.id || !S.convos[n.conversation_id]) { loadInbox().then(notify, () => {}); return; }
+    S.members[n.id] = n;
+    const c = S.convos[n.conversation_id];
+    if (!c.members.includes(n.user_id)) c.members.push(n.user_id);
+    needUsers([n.user_id]);
+  }
+  notify();
+}
+function onConvo({ eventType, new: n, old: o }) {
+  if (eventType === "DELETE") { if (S.convos[o.id]) dropConvo(o.id); return; }
+  const c = S.convos[n.id];
+  if (c) Object.assign(c, { name: n.name, owner_id: n.owner_id });
+  notify();
+}
+export const removedFrom = signal(undefined); // a group you were removed from, for a notice
+
+/** Leave 4dm: deletes your chats, groups, friends and settings here. Your 4leaf account stays. */
+export async function clearMyData() {
+  await rpc("dm_clear_me");
+  sweep();
+  await load(S.user);
+}
+
+function titleBadge() {
+  const n = S.status === "ready" ? unreadTotal() : 0;
+  document.title = (n ? `(${n}) ` : "") + "4dm";
+}

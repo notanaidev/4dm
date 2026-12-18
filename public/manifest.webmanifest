@@ -1,11 +1,10 @@
 {
   "name": "4dm",
   "short_name": "4dm",
-  "description": "Quick, visual messaging.",
-  "start_url": "./#/camera",
-  "scope": "./",
+  "description": "Message your friends one-on-one or in group chats.",
+  "start_url": "./",
   "display": "standalone",
-  "background_color": "#140f26",
-  "theme_color": "#140f26",
+  "background_color": "#101114",
+  "theme_color": "#101114",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

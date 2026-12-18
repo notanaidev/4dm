@@ -1,109 +1,117 @@
-// Welcome, create account, sign in. In demo mode an "account" is a profile kept in this browser:
-// there is no password and no server, and the screens say so.
+// Sign in, create an account, first-time username, and setting a new password from a reset link.
+// Accounts are 4leaf accounts: one email and password works in both apps.
 import { html, useState } from "../vendor/preact-htm.js";
-import { store } from "../store.js";
-import { go } from "../router.js";
-import { usernameProblem } from "../lib/rules.js";
-import { SAMPLE_USERS } from "../lib/seed.js";
-import { EMOJI, HUES } from "../lib/looks.js";
-import { Avatar, Field, toast } from "../ui/kit.js";
+import { auth, createProfile, recovery, S, errText } from "../store.js";
+import { Sheet, Field, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
+import { usernameProblem } from "../lib/format.js";
 
-export const Wordmark = ({ size = "" }) => html`<span class=${"wordmark " + size} role="img" aria-label="4dm"><span aria-hidden="true"><b>4</b>dm</span></span>`;
+export const Logo = ({ big }) => html`<span class=${"logo" + (big ? " big" : "")} role="img" aria-label="4dm"><span aria-hidden="true">4<span>dm</span></span></span>`;
 
-export function Welcome() {
-  const saved = store.accounts().length;
-  return html`<main class="auth welcome">
-    <div class="welcome-art" aria-hidden="true">
-      ${SAMPLE_USERS.slice(0, 6).map((u, i) => html`<span class=${"float f" + i}><${Avatar} user=${u} size=${56 + (i % 3) * 14} ring=${{ left: 1 - i * 0.14, unseen: i % 2 === 0 }}/></span>`)}
-    </div>
-    <div class="auth-card">
-      <${Wordmark} size="xl"/>
-      <h1 class="welcome-line">Say it with a picture.</h1>
-      <p class="lede">Snap photos and short videos, chat with friends, post stories that vanish after a day.</p>
-      <div class="stack">
-        <button class="btn primary big" onClick=${() => go("#/signup")}>Create an account</button>
-        <button class="btn ghost big" onClick=${() => go("#/signin")}>${saved ? "Sign in" : "I already have one"}</button>
-      </div>
-      <p class="demo-note"><${Icon} name="lock" size=${16}/> <span><b>Demo mode.</b> Accounts, chats and media stay in this browser. Nothing is sent to anyone until a server is connected.</span></p>
-    </div>
-  </main>`;
-}
+export function AuthScreen() {
+  const [mode, setMode] = useState("signin"); // signin | signup
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null); // { text, tone }
+  const signUp = mode === "signup";
 
-
-export function SignUp() {
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState("");
-  const [username, setUsername] = useState("");
-  const [touched, setTouched] = useState(false);
-  const [emoji, setEmoji] = useState(EMOJI[Math.floor(Math.random() * EMOJI.length)]);
-  const [hue, setHue] = useState(HUES[Math.floor(Math.random() * HUES.length)]);
-  const [error, setError] = useState("");
-  const taken = [...store.accounts().map((a) => a.username), ...SAMPLE_USERS.map((u) => u.username)];
-  const userProblem = usernameProblem(username, taken);
-
-  const next = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (step === 0) {
-      if (!name.trim()) { setTouched(true); return; }
-      if (!username) setUsername(name.trim().toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 20));
-      setTouched(false); setStep(1); return;
-    }
-    if (step === 1) { if (userProblem) { setTouched(true); return; } setStep(2); return; }
-    try { store.createAccount({ name, username, emoji, hue }); go("#/welcome"); }
-    catch (err) { setError(err.message); }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setMsg({ text: "Enter a valid email address.", tone: "error" });
+    if (password.length < 6) return setMsg({ text: "Passwords are at least 6 characters.", tone: "error" });
+    setBusy(true); setMsg(null);
+    const { data, error } = await (signUp ? auth.signUp(email.trim(), password) : auth.signIn(email.trim(), password)).catch((err) => ({ error: err }));
+    setBusy(false);
+    if (error) return setMsg({ text: errText(error), tone: "error" });
+    if (signUp && !data.session) setMsg({ text: "Check your inbox and confirm your email, then sign in here.", tone: "success" });
   };
+  const forgot = async () => {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setMsg({ text: "Enter your email above first.", tone: "error" });
+    setBusy(true);
+    const { error } = await auth.reset(email.trim()).catch((err) => ({ error: err }));
+    setBusy(false);
+    setMsg(error ? { text: errText(error), tone: "error" } : { text: "Check your inbox for a link to set a new password.", tone: "success" });
+  };
+  const flip = () => { setMode(signUp ? "signin" : "signup"); setMsg(null); };
 
-  const titles = ["What's your name?", "Pick a username", "Choose your look"];
   return html`<main class="auth">
-    <form class="auth-card" onSubmit=${next} noValidate>
-      <div class="auth-top">
-        <button type="button" class="icon-btn" aria-label="Back" onClick=${() => (step ? setStep(step - 1) : go("#/"))}><${Icon} name="back"/></button>
-        <div class="dots" role="img" aria-label=${`Step ${step + 1} of 3`}>${[0, 1, 2].map((i) => html`<i class=${i <= step ? "on" : ""}/>`)}</div>
-      </div>
-      <h1>${titles[step]}</h1>
-      ${step === 0 && html`<${Field} label="Your name" id="name" hint="This is how friends see you." error=${touched && !name.trim() ? "Enter a name." : ""}>
-        <input id="name" class="input" value=${name} maxLength="40" autocomplete="name" autofocus onInput=${(e) => setName(e.target.value)}
-          aria-describedby="name-msg" aria-invalid=${touched && !name.trim() ? "true" : undefined}/>
-      <//>`}
-      ${step === 1 && html`<${Field} label="Username" id="username" hint="Friends find you with this. Lowercase letters, numbers and _."
-          error=${(touched || username) && userProblem ? userProblem : ""}>
-        <div class="input-prefix"><span aria-hidden="true">@</span>
-          <input id="username" class="input" value=${username} maxLength="20" autocapitalize="none" autocomplete="username" spellcheck="false" autofocus
-            onInput=${(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, "_"))} aria-describedby="username-msg" aria-invalid=${userProblem && touched ? "true" : undefined}/>
-        </div>
-      <//>`}
-      ${step === 2 && html`<div class="look">
-        <div class="look-preview"><${Avatar} user=${{ emoji, hue }} size=${112}/><div><b>${name}</b><span>@${username}</span></div></div>
-        <fieldset><legend>Emoji</legend><div class="emoji-grid">
-          ${EMOJI.map((e) => html`<button type="button" class=${"emoji-pick" + (e === emoji ? " on" : "")} aria-pressed=${String(e === emoji)} aria-label=${e} onClick=${() => setEmoji(e)}>${e}</button>`)}
-        </div></fieldset>
-        <fieldset><legend>Colour</legend><div class="hue-row">
-          ${HUES.map((h) => html`<button type="button" class=${"hue" + (h === hue ? " on" : "")} style=${`--h:${h}`} aria-pressed=${String(h === hue)} aria-label=${`Colour ${h}`} onClick=${() => setHue(h)}/>`)}
-        </div></fieldset>
-      </div>`}
-      ${error && html`<p class="form-error" role="alert"><${Icon} name="alert" size=${18}/>${error}</p>`}
-      <button class="btn primary big" type="submit">${step < 2 ? "Continue" : "Create demo account"}</button>
-      ${step === 2 && html`<p class="fine">Demo accounts have no password and live only in this browser. Anyone using this browser can open them.</p>`}
+    <form class="auth-card" onSubmit=${submit} noValidate>
+      <${Logo} big/>
+      <h1 class="auth-title">${signUp ? "Join 4dm" : "Welcome back"}</h1>
+      <p class="auth-sub">${signUp ? "Message your friends one-on-one or in group chats." : "Sign in to pick up your chats."}</p>
+      <p class="auth-note"><${Icon} name="lock" size=${16}/><span>4dm uses your <b>4leaf</b> account. Already on 4leaf? Sign in with the same email and password.</span></p>
+      <${Field} label="Email" id="email">
+        <input id="email" class="input" type="email" autocomplete="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="you@example.com" required/>
+      <//>
+      <${Field} label="Password" id="password" hint=${signUp ? "At least 6 characters." : ""}>
+        <input id="password" class="input" type="password" autocomplete=${signUp ? "new-password" : "current-password"}
+          value=${password} onInput=${(e) => setPassword(e.target.value)} placeholder=${signUp ? "Make a password" : "Your password"} required/>
+      <//>
+      ${msg && html`<p class=${"message " + msg.tone} role=${msg.tone === "error" ? "alert" : "status"}>${msg.text}</p>`}
+      <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} type="submit" disabled=${busy}>${signUp ? "Create account" : "Sign in"}</button>
+      ${!signUp && html`<button type="button" class="link-btn" onClick=${forgot} disabled=${busy}>Forgot your password?</button>`}
+      ${signUp && html`<p class="fine">You confirm you're 13 or older.</p>`}
+      <p class="auth-switch">${signUp ? "Already have an account?" : "New here?"} <button type="button" class="link" onClick=${flip}>${signUp ? "Sign in" : "Create an account"}</button></p>
     </form>
   </main>`;
 }
 
-export function SignIn() {
-  const accounts = store.accounts();
+/** An account with no 4leaf profile yet picks a username. It's the same profile 4leaf uses. */
+export function SetupScreen() {
+  const [username, setUsername] = useState(() => (S.user?.email || "").split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20));
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const problem = usernameProblem(username);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (problem) return setError(problem);
+    setBusy(true); setError("");
+    try { await createProfile({ username, display_name: name.trim().replace(/\s+/g, " ").slice(0, 40) }); toast("Welcome to 4dm"); }
+    catch (err) { setError(err.message); setBusy(false); }
+  };
   return html`<main class="auth">
-    <div class="auth-card">
-      <div class="auth-top"><button class="icon-btn" aria-label="Back" onClick=${() => go("#/")}><${Icon} name="back"/></button></div>
-      <h1>Sign in</h1>
-      ${accounts.length ? html`<p class="lede small">Demo accounts saved in this browser:</p>
-        <ul class="account-list">${accounts.map((a) => html`<li><button class="account" onClick=${() => { store.signIn(a.id); toast(`Opened ${a.name}'s demo account`); go("#/camera"); }}>
-          <${Avatar} user=${a} size=${48}/><span><b>${a.name}</b><small>@${a.username}</small></span><${Icon} name="next"/></button></li>`)}</ul>`
-        : html`<p class="lede small">There are no demo accounts in this browser yet.</p>
-          <button class="btn primary big" onClick=${() => go("#/signup")}>Create an account</button>`}
-      <div class="info-box">
-        <${Icon} name="lock" size=${20}/>
-        <div><b>Email sign-in isn't connected yet.</b><p>Signing in from another device needs a server with real accounts. Until then 4dm runs as a demo in each browser on its own.</p></div>
-      </div>
-    </div>
+    <form class="auth-card" onSubmit=${submit} noValidate>
+      <${Logo} big/>
+      <h1 class="auth-title">Pick a username</h1>
+      <p class="auth-sub">Friends add you with it. It's also your username on 4leaf.</p>
+      <${Field} label="Username" id="username" error=${error} hint="3 to 20 lowercase letters, numbers or _.">
+        <div class="input-prefix"><span aria-hidden="true">@</span>
+          <input id="username" class="input" value=${username} maxLength="20" autocapitalize="none" spellcheck="false" autocomplete="username" autofocus
+            onInput=${(e) => { setUsername(e.target.value.toLowerCase().replace(/\s/g, "_")); setError(""); }}
+            aria-invalid=${error ? "true" : undefined} aria-describedby="username-msg"/></div>
+      <//>
+      <${Field} label="Display name (optional)" id="dname" hint="What friends see. You can change it later.">
+        <input id="dname" class="input" value=${name} maxLength="40" autocomplete="name" onInput=${(e) => setName(e.target.value)}/>
+      <//>
+      <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} type="submit" disabled=${busy || !!problem}>Continue</button>
+      <button type="button" class="link-btn" onClick=${() => auth.signOut()}>Use a different account</button>
+    </form>
   </main>`;
+}
+
+export function ResetPassword() {
+  const open = recovery.use();
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!open) return null;
+  const save = async (e) => {
+    e.preventDefault();
+    if (pw.length < 6) return setError("At least 6 characters.");
+    setBusy(true);
+    const { error: err } = await auth.setPassword(pw).catch((x) => ({ error: x }));
+    setBusy(false);
+    if (err) return setError(errText(err));
+    recovery.set(false); setPw(""); toast("Password updated");
+  };
+  return html`<${Sheet} title="Set a new password" onClose=${() => recovery.set(false)} small>
+    <form onSubmit=${save} class="form">
+      <${Field} label="New password" id="newpw" error=${error} hint="At least 6 characters. It changes your 4leaf password too.">
+        <input id="newpw" class="input" type="password" autocomplete="new-password" value=${pw} onInput=${(e) => { setPw(e.target.value); setError(""); }} autofocus/>
+      <//>
+      <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} disabled=${busy}>Save password</button>
+    </form>
+  <//>`;
 }

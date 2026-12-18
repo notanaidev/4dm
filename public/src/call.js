@@ -1,0 +1,318 @@
+// Calls: 1-on-1 and small groups (up to 4 people), voice or video.
+// Everyone connects straight to everyone else (WebRTC "mesh"); the database only tracks who is in the call,
+// and offers, answers and network candidates travel over a private Supabase channel "call:<id>".
+// There is no relay server, so on some networks two people can't reach each other; the tile says so.
+import { S, sb, rpc, notify, hooks, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
+import { toast } from "./ui/kit.js";
+
+const ICE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+const RING_FOR = 60_000;
+
+// S.call while you're in one:
+// { id, cid, video, status: "joining" | "live", mic, cam, facing, local: MediaStream,
+//   peers: { userId: { pc, stream, mic, cam, state, offerer, pending: [] } }, since }
+// S.ring: a call ringing you right now (dm_calls row), or null.
+S.call = null;
+S.ring = null;
+const declined = new Set(); // call ids you dismissed
+let chan = null, pingTimer = null, aloneTimer = null, wake = null;
+let heard = {}; // userId -> last { mic, cam } they announced, even before their connection exists
+
+// ---------- Your camera and microphone ----------
+async function getMedia(video) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls.");
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio, video: video ? cameraConstraints("user") : false });
+  } catch (e) {
+    if (video) { // no camera, or camera refused: join with sound only
+      try { const s = await navigator.mediaDevices.getUserMedia({ audio }); toast("Couldn't turn on your camera. You joined with sound only."); return s; } catch {}
+    }
+    throw new Error(e?.name === "NotAllowedError" ? "4dm needs your microphone for calls. Allow it in your browser's site settings."
+      : e?.name === "NotFoundError" ? "No microphone found." : "Couldn't start your microphone.");
+  }
+}
+const cameraConstraints = (facing) => ({ facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } });
+
+// ---------- Starting, joining, leaving ----------
+function busy() {
+  if (!S.call) return false;
+  toast("Leave your current call first.");
+  return true;
+}
+
+export async function startCall(cid, video) {
+  if (busy()) return;
+  const local = await getMedia(video).catch((e) => { toast(e.message, "error"); return null; });
+  if (!local) return;
+  try {
+    const id = await rpc("dm_call_start", { cid, vid: video });
+    await enter(id, cid, video, local, true);
+  } catch (e) { local.getTracks().forEach((t) => t.stop()); toast(e.message, "error"); }
+}
+
+export async function joinCall(k, video = k.video) {
+  if (S.call?.id === k.id) return;
+  if (busy()) return;
+  S.ring = null; notify(); stopRinging();
+  const local = await getMedia(video).catch((e) => { toast(e.message, "error"); return null; });
+  if (!local) return;
+  try {
+    await rpc("dm_call_join", { call: k.id });
+    await enter(k.id, k.conversation_id, video, local);
+  } catch (e) { local.getTracks().forEach((t) => t.stop()); toast(e.message, "error"); }
+}
+
+export function declineCall(k) {
+  declined.add(k.id);
+  if (S.ring?.id === k.id) { S.ring = null; stopRinging(); notify(); }
+  rpc("dm_call_decline", { call: k.id }).catch(() => {});
+}
+
+async function enter(id, cid, video, local, started = false) {
+  S.call = {
+    id, cid, video, status: "joining", local, peers: {}, since: Date.now(), facing: "user",
+    mic: true, cam: local.getVideoTracks().length > 0, sess: crypto.randomUUID(),
+  };
+  // Live updates may not have brought this call yet; don't mistake that for the call having ended.
+  if (S.calls[cid]?.id !== id) S.calls[cid] = { id, conversation_id: cid, started_by: S.user.id, video, participants: 1,
+    answered: !started, created_at: new Date().toISOString(), ended_at: null };
+  notify();
+  await sb.realtime.setAuth();
+  chan = sb.channel(`call:${id}`, { config: { private: true, broadcast: { self: false }, presence: { key: S.user.id } } })
+    .on("presence", { event: "sync" }, reconcile)
+    .on("presence", { event: "leave" }, ({ key }) => {
+      const p = S.call?.peers[key];
+      if (!p || key in chan.presenceState()) return;
+      p.pc.close(); delete S.call.peers[key];
+      // A 1-on-1 call is over when the other person leaves.
+      if (p.state === "live" && S.convos[S.call.cid]?.kind === "dm" && !Object.keys(S.call.peers).length) return hangUp("The call ended.");
+      notify();
+    })
+    .on("broadcast", { event: "sig" }, ({ payload }) => onSignal(payload))
+    .on("broadcast", { event: "state" }, ({ payload }) => {
+      if (!payload?.from) return;
+      heard[payload.from] = { mic: !!payload.mic, cam: !!payload.cam };
+      const p = S.call?.peers[payload.from];
+      if (p) { Object.assign(p, heard[payload.from]); notify(); }
+    })
+    .subscribe(async (status) => {
+      if (status === "SUBSCRIBED") {
+        S.call && (S.call.status = "live");
+        await chan.track({ at: Date.now() });
+        notify();
+      } else if (status === "CHANNEL_ERROR") toast("Lost the call connection. Trying again…");
+    });
+  pingTimer = setInterval(async () => {
+    try { if ((await rpc("dm_call_ping", { call: id })) === 0) hangUp("The call ended."); } catch {}
+  }, 15_000);
+  // Nobody came: give up when the ringing would have stopped anyway.
+  if (started) aloneTimer = setTimeout(() => {
+    if (S.call?.id === id && !Object.values(S.call.peers).some((p) => p.state === "live")) hangUp("No one answered.");
+  }, RING_FOR + 5000);
+  try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+}
+
+/** Leave the call. With `why`, tell the person why it ended. */
+export function hangUp(why) {
+  const c = S.call;
+  if (!c) return;
+  S.call = null; heard = {};
+  clearInterval(pingTimer); clearTimeout(aloneTimer);
+  Object.values(c.peers).forEach((p) => p.pc.close());
+  c.local.getTracks().forEach((t) => t.stop());
+  if (chan) { sb.removeChannel(chan); chan = null; }
+  wake?.release?.().catch(() => {}); wake = null;
+  rpc("dm_call_leave", { call: c.id }).catch(() => {});
+  if (why) toast(why);
+  notify();
+}
+
+// Closing the tab: tell the server right away, without waiting for the page.
+addEventListener("pagehide", () => {
+  if (!S.call) return;
+  const token = JSON.parse(localStorage.getItem("4dm-auth") || "null")?.access_token;
+  if (token) fetch(`${SUPABASE_URL}/rest/v1/rpc/dm_call_leave`, {
+    method: "POST", keepalive: true, body: JSON.stringify({ call: S.call.id }),
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` },
+  }).catch(() => {});
+});
+
+// ---------- Controls ----------
+function sendState() {
+  chan?.send({ type: "broadcast", event: "state", payload: { from: S.user.id, mic: S.call.mic, cam: S.call.cam } });
+}
+export function toggleMic() {
+  const c = S.call; if (!c) return;
+  c.mic = !c.mic;
+  c.local.getAudioTracks().forEach((t) => { t.enabled = c.mic; });
+  sendState(); notify();
+}
+export async function toggleCam() {
+  const c = S.call; if (!c) return;
+  if (c.cam) {
+    c.local.getVideoTracks().forEach((t) => { t.stop(); c.local.removeTrack(t); });
+    c.cam = false;
+    await setVideo(null);
+  } else {
+    let track;
+    try { track = (await navigator.mediaDevices.getUserMedia({ video: cameraConstraints(c.facing) })).getVideoTracks()[0]; }
+    catch { return toast("Couldn't turn on your camera. Check your browser's camera permission.", "error"); }
+    if (S.call !== c) return track.stop();
+    c.local.addTrack(track); c.cam = true;
+    await setVideo(track);
+  }
+  sendState(); notify();
+}
+export async function flipCam() {
+  const c = S.call; if (!c?.cam) return;
+  const facing = c.facing === "user" ? "environment" : "user";
+  let track;
+  try { track = (await navigator.mediaDevices.getUserMedia({ video: cameraConstraints(facing) })).getVideoTracks()[0]; }
+  catch { return toast("Couldn't switch cameras."); }
+  c.local.getVideoTracks().forEach((t) => { t.stop(); c.local.removeTrack(t); });
+  c.local.addTrack(track); c.facing = facing;
+  await setVideo(track); notify();
+}
+// Every connection keeps a video slot from the start, so turning the camera on or off never renegotiates.
+async function setVideo(track) {
+  await Promise.all(Object.values(S.call.peers).map((p) => videoSender(p.pc)?.replaceTrack(track).catch(() => {})));
+}
+const videoSender = (pc) => pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
+
+// ---------- Connections ----------
+// The person with the smaller id makes the offer, so two people never offer to each other at once.
+function reconcile() {
+  const c = S.call; if (!c || !chan) return;
+  for (const uid of Object.keys(chan.presenceState())) {
+    if (uid !== S.user.id && !c.peers[uid] && S.user.id < uid) offer(uid);
+  }
+  notify();
+}
+
+function makePeer(uid, offerer) {
+  const c = S.call;
+  const pc = new RTCPeerConnection({ iceServers: ICE });
+  const p = { pc, stream: new MediaStream(), mic: true, cam: false, ...heard[uid], state: "connecting", offerer, pending: [] };
+  c.peers[uid] = p;
+  pc.onicecandidate = (e) => e.candidate && signal(uid, { candidate: e.candidate.toJSON() });
+  pc.ontrack = (e) => { p.stream.addTrack(e.track); notify(); };
+  pc.onconnectionstatechange = () => {
+    const st = pc.connectionState;
+    p.state = st === "connected" ? "live" : st === "failed" ? "failed" : st === "disconnected" ? "reconnecting" : p.state;
+    if (st === "connected") clearTimeout(aloneTimer);
+    if (st === "failed" && offerer) pc.restartIce();
+    notify();
+  };
+  if (offerer) pc.onnegotiationneeded = async () => {
+    try { await pc.setLocalDescription(); signal(uid, { description: pc.localDescription.toJSON() }); } catch {}
+  };
+  return p;
+}
+
+function attachLocal(pc, transceivers) {
+  const c = S.call;
+  const [a] = c.local.getAudioTracks(), [v] = c.local.getVideoTracks();
+  for (const t of transceivers) {
+    t.direction = "sendrecv";
+    const kind = t.receiver.track?.kind;
+    t.sender.replaceTrack(kind === "audio" ? a || null : v || null).catch(() => {});
+    if (kind === "video") capBitrate(t.sender);
+  }
+}
+// Keep video light: with 4 people each phone sends three copies.
+function capBitrate(sender) {
+  const params = sender.getParameters();
+  if (!params.encodings?.length) params.encodings = [{}];
+  params.encodings[0].maxBitrate = 500_000;
+  sender.setParameters(params).catch(() => {});
+}
+
+function offer(uid) {
+  const p = makePeer(uid, true);
+  const ts = [p.pc.addTransceiver("audio", { direction: "sendrecv" }), p.pc.addTransceiver("video", { direction: "sendrecv" })];
+  attachLocal(p.pc, ts); // adding transceivers fires onnegotiationneeded, which sends the offer
+  sendState();
+}
+
+const signal = (to, data) => chan?.send({ type: "broadcast", event: "sig", payload: { from: S.user.id, sess: S.call?.sess, to, ...data } });
+
+async function onSignal(m) {
+  const c = S.call;
+  if (!c || !m || m.to !== S.user.id || !m.from || m.from === S.user.id) return;
+  let p = c.peers[m.from];
+  try {
+    if (m.description) {
+      if (m.description.type === "offer") {
+        // A new offer from a new session (they reloaded): start that connection over.
+        if (p && p.sess !== m.sess) { p.pc.close(); p = null; }
+        if (!p) { p = makePeer(m.from, false); p.sess = m.sess; }
+        await p.pc.setRemoteDescription(m.description);
+        attachLocal(p.pc, p.pc.getTransceivers());
+        await p.pc.setLocalDescription();
+        signal(m.from, { description: p.pc.localDescription.toJSON() });
+        sendState();
+      } else if (p) {
+        p.sess = m.sess;
+        await p.pc.setRemoteDescription(m.description);
+        sendState();
+      } else return;
+      for (const cand of p.pending.splice(0)) await p.pc.addIceCandidate(cand).catch(() => {});
+      notify();
+    } else if (m.candidate) {
+      if (!p || (p.sess && p.sess !== m.sess)) return;
+      if (p.pc.remoteDescription) await p.pc.addIceCandidate(m.candidate).catch(() => {});
+      else p.pending.push(m.candidate);
+    }
+  } catch (e) { console.warn("call signal", e); }
+}
+
+// ---------- Ringing ----------
+let ringCtx = null, ringTimer = null;
+function ringing(k) {
+  return k && !k.ended_at && k.started_by !== S.user?.id && !declined.has(k.id) && S.call?.id !== k.id
+    && !(k.answered && S.convos[k.conversation_id]?.kind === "dm")
+    && Date.now() - Date.parse(k.created_at) < RING_FOR;
+}
+function check() {
+  if (S.ring && !ringing(S.calls[S.ring.conversation_id])) { S.ring = null; stopRinging(); }
+  if (!S.ring && !S.call) {
+    const k = Object.values(S.calls).find(ringing);
+    if (k) { S.ring = k; startRinging(); setTimeout(() => { check(); notify(); }, RING_FOR - (Date.now() - Date.parse(k.created_at)) + 100); }
+  }
+  // The call you're in ended elsewhere (e.g. the other person hung up before you connected).
+  if (S.call && S.call.status === "live" && !Object.values(S.calls).some((k) => k.id === S.call.id) && S.status === "ready") hangUp("The call ended.");
+}
+/** Opened from a call notification: ring for that call even if it would otherwise be quiet. */
+export function ringFor(callId) {
+  const k = Object.values(S.calls).find((x) => x.id === callId);
+  if (k && S.call?.id !== k.id) { declined.delete(k.id); S.ring = k; notify(); }
+}
+// A soft two-tone ring made in the browser; phones may keep it silent until you've tapped the page once.
+function startRinging() {
+  stopRinging();
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; // the browser would block the sound
+  try {
+    ringCtx = new AudioContext();
+    const beep = () => {
+      const t = ringCtx.currentTime;
+      for (const [f, at] of [[880, 0], [660, 0.25]]) {
+        const o = ringCtx.createOscillator(), g = ringCtx.createGain();
+        o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + at);
+        g.gain.exponentialRampToValueAtTime(0.15, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.22);
+        o.connect(g).connect(ringCtx.destination); o.start(t + at); o.stop(t + at + 0.25);
+      }
+      navigator.vibrate?.([300, 200, 300]);
+    };
+    beep(); ringTimer = setInterval(beep, 2000);
+  } catch {}
+}
+function stopRinging() {
+  clearInterval(ringTimer); ringTimer = null;
+  ringCtx?.close().catch(() => {}); ringCtx = null;
+}
+
+hooks.call.add(() => check());
+hooks.ready.add(() => { check(); notify(); });
+hooks.reset.add(() => { hangUp(); S.ring = null; stopRinging(); });
+hooks.signOut.add(() => hangUp());

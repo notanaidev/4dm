@@ -1,0 +1,150 @@
+// Call screens: the call/video buttons, the "call in progress" bar, the call itself, the
+// small call panel when you look at another chat, and the incoming-call screen.
+import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { useStore, dmOther, S } from "../store.js";
+import { go } from "../router.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam } from "../call.js";
+import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
+import { Icon } from "../ui/icons.js";
+import { convoTitle, displayName } from "../lib/format.js";
+
+export const callExpanded = signal(true); // phones: full-screen call, or folded down to a bar
+
+const blockedDM = (c) => { const o = dmOther(c); return o && S.blocked[o]; };
+
+/** Voice and video buttons for a chat's header. With a call already going there, they join it. */
+export function CallButtons({ c }) {
+  const s = useStore();
+  if (blockedDM(c)) return null;
+  const k = s.calls[c.id];
+  if (s.call?.cid === c.id) return null; // you're in it: the call screen has the controls
+  const go2 = (video) => (k ? joinCall(k, video) : startCall(c.id, video));
+  return html`<button class="icon-btn" onClick=${() => go2(false)} aria-label=${k ? "Join call with voice" : "Start a voice call"} title=${k ? "Join call" : "Start a voice call"}><${Icon} name="phone" size=${20}/></button>
+    <button class="icon-btn" onClick=${() => go2(true)} aria-label=${k ? "Join call with video" : "Start a video call"} title=${k ? "Join call with video" : "Start a video call"}><${Icon} name="video" size=${20}/></button>`;
+}
+
+/** "Call in progress" bar above the messages, for a call you're not in. */
+export function CallBanner({ c }) {
+  const s = useStore();
+  const k = s.calls[c.id];
+  if (!k || s.call?.id === k.id || blockedDM(c)) return null;
+  const n = k.participants || 1;
+  return html`<div class="call-banner" role="status">
+    <span class="call-pulse" aria-hidden="true"/><${Icon} name="phone" size=${18}/>
+    <span class="grow">${displayName(s.users[k.started_by])} started a call · ${n} ${n === 1 ? "person" : "people"} in it</span>
+    <button class="btn btn-sun sm" onClick=${() => joinCall(k, false)}>Join</button>
+    <button class="btn btn-ghost sm" onClick=${() => joinCall(k, true)}><${Icon} name="video" size=${16}/>With video</button>
+  </div>`;
+}
+
+function useTick(on) {
+  const [, set] = useState(0);
+  useEffect(() => { if (!on) return; const t = setInterval(() => set((x) => x + 1), 1000); return () => clearInterval(t); }, [on]);
+}
+const duration = (since) => {
+  const t = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+};
+
+function Media({ stream, video, muted, mirror }) {
+  const ref = useRef();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) el.srcObject = stream;
+    el.play?.().catch(() => {});
+  });
+  return video
+    ? html`<video ref=${ref} class=${mirror ? "mirror" : ""} autoplay playsinline muted/>`
+    : html`<audio ref=${ref} autoplay muted=${muted}/>`;
+}
+
+function Tile({ user, stream, cam, mic, me, state, mirror }) {
+  const showVideo = cam && stream?.getVideoTracks().some((t) => t.readyState === "live");
+  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : "";
+  return html`<figure class=${"tile" + (showVideo ? " has-video" : "")}>
+    ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror}/>` : html`<${Avatar} user=${user} size=${72}/>`}
+    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14}/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}</figcaption>
+  </figure>`;
+}
+
+/** The call itself, shown at the top of its chat. */
+export function CallStage({ c }) {
+  const s = useStore();
+  const call = s.call;
+  const expanded = callExpanded.use();
+  const peers = call ? Object.entries(call.peers) : [];
+  const connected = peers.some(([, p]) => p.state === "live");
+  useTick(!!call);
+  if (!call || call.cid !== c.id) return null;
+  const title = convoTitle(c, s.users, s.user.id);
+  const status = connected ? duration(call.since) : call.status === "joining" ? "Joining…"
+    : c.kind === "dm" && !peers.length ? `Calling ${title}…` : peers.length ? "Connecting…" : "Waiting for others to join…";
+  return html`<section class=${"call-stage" + (expanded ? "" : " folded")} aria-label="Call">
+    <div class="call-top">
+      <button class="icon-btn phone-only" onClick=${() => callExpanded.set(!expanded)} aria-label=${expanded ? "Show the chat" : "Show the call"} aria-expanded=${String(expanded)}>
+        <${Icon} name="down" size=${20}/></button>
+      <span class="call-status" role="status">${status}</span>
+    </div>
+    ${expanded && html`<div class="tiles" data-n=${peers.length + 1}>
+      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} state=${p.state}/>`)}
+      <${Tile} user=${s.me} stream=${call.local} cam=${call.cam} mic=${call.mic} me mirror=${call.facing === "user"}/>
+    </div>`}
+    ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream}/>`)}
+    <${Controls} call=${call}/>
+  </section>`;
+}
+
+function Controls({ call, small }) {
+  const sz = small ? 18 : 22;
+  return html`<div class=${"call-controls" + (small ? " small" : "")}>
+    <button class=${"round" + (call.mic ? "" : " off")} onClick=${toggleMic} aria-pressed=${String(!call.mic)} aria-label=${call.mic ? "Mute" : "Unmute"} title=${call.mic ? "Mute" : "Unmute"}>
+      <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz}/></button>
+    ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>
+      <${Icon} name=${call.cam ? "video" : "videoOff"} size=${sz}/></button>
+    ${call.cam && html`<button class="round" onClick=${flipCam} aria-label="Switch camera" title="Switch camera"><${Icon} name="flip" size=${sz}/></button>`}`}
+    <button class="round hang" onClick=${() => hangUp()} aria-label="Leave call" title="Leave call"><${Icon} name="hangup" size=${sz}/></button>
+  </div>`;
+}
+
+/** While you're in a call but looking at something else: a small panel to get back, mute or leave. */
+export function CallDock({ here }) {
+  const s = useStore();
+  useTick(!!s.call);
+  const call = s.call;
+  if (!call || here) return null;
+  const c = s.convos[call.cid];
+  const live = Object.values(call.peers).some((p) => p.state === "live");
+  return html`<div class="call-dock" role="region" aria-label="Your call">
+    <button class="dock-main" onClick=${() => { callExpanded.set(true); go("#/c/" + call.cid); }}>
+      <span class="dock-state">${live ? "In a call · " + duration(call.since) : "Calling…"}</span>
+      <span class="dock-title">${c ? convoTitle(c, s.users, s.user.id) : "Call"}</span>
+    </button>
+    <${Controls} call=${call} small/>
+    ${Object.entries(call.peers).map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream}/>`)}
+  </div>`;
+}
+
+/** Someone is calling you. */
+export function IncomingCall() {
+  const s = useStore();
+  const k = s.ring;
+  const ref = useFocusTrap(() => k && declineCall(k), !!k);
+  if (!k) return null;
+  const c = s.convos[k.conversation_id], who = s.users[k.started_by];
+  const group = c?.kind === "group";
+  return html`<div class="scrim ring-scrim">
+    <div ref=${ref} class="ring" role="alertdialog" aria-modal="true" aria-labelledby="ring-t" aria-describedby="ring-d" tabindex="-1">
+      <span class="ring-avatar"><${Avatar} user=${who} size=${96}/></span>
+      <h2 id="ring-t">${displayName(who)}</h2>
+      <p id="ring-d">${k.video ? "Video call" : "Voice call"}${group ? " in " + convoTitle(c, s.users, s.user.id) : ""}</p>
+      <div class="ring-btns">
+        <button class="round hang big" onClick=${() => declineCall(k)} aria-label="Decline"><${Icon} name="hangup" size=${28}/></button>
+        <button class="round accept big" autofocus onClick=${() => { callExpanded.set(true); go("#/c/" + k.conversation_id); joinCall(k, false); }} aria-label="Answer with voice">
+          <${Icon} name="phone" size=${28}/></button>
+        ${k.video && html`<button class="round accept big" onClick=${() => { callExpanded.set(true); go("#/c/" + k.conversation_id); joinCall(k, true); }} aria-label="Answer with video">
+          <${Icon} name="video" size=${28}/></button>`}
+      </div>
+    </div>
+  </div>`;
+}

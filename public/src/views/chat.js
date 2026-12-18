@@ -10,6 +10,7 @@ import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/
 import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
+import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { convoTitle, displayName, groupMessages, linkify, mediaURL, fitBox, typingText, stamp } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
@@ -25,6 +26,7 @@ export function ChatPage({ cid }) {
   const [editing, setEditing] = useState(null); // id of your message being edited
   const [members, setMembers] = useState(() => { try { return localStorage.getItem("4dm:members") !== "0"; } catch { return true; } });
   const [membersSheet, setMembersSheet] = useState(false);
+  const expanded = callExpanded.use();
   useEffect(() => { if (c) openChat(cid); return () => closeChat(cid); }, [cid, !!c]);
   useEffect(() => { setReply(null); setEditing(null); }, [cid]);
 
@@ -38,20 +40,24 @@ export function ChatPage({ cid }) {
     setMembers(!members);
     try { localStorage.setItem("4dm:members", members ? "0" : "1"); } catch {}
   };
-  return html`<section class=${"chat" + (group && members ? " with-members" : "")} aria-label=${title}>
+  const inCall = s.call?.cid === cid && expanded;
+  return html`<section class=${"chat" + (group && members ? " with-members" : "") + (inCall ? " call-open" : "")} aria-label=${title}>
     <header class="page-head chat-head">
       <button class="icon-btn phone-only" onClick=${() => go("#/")} aria-label="Back to chats"><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
         <${ConvoIcon} c=${c} size=${28}/><h1>${title}</h1>
       </button>
       <span class="head-end">
+        <${CallButtons} c=${c}/>
         ${group && html`<button class="icon-btn" onClick=${() => openPicker({ mode: "add", cid })} aria-label="Add friends to this group" title="Add friends"><${Icon} name="userPlus" size=${20}/></button>
           <button class=${"icon-btn" + (members ? " on" : "")} onClick=${toggleMembers} aria-label="Members" aria-pressed=${String(members)} title="Members"><${Icon} name="friends" size=${20}/></button>`}
         ${group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
       </span>
     </header>
+    <${CallStage} c=${c}/>
     <div class="chat-body">
       <div class="chat-col">
+        <${CallBanner} c=${c}/>
         <${MessageList} c=${c} title=${title} onReply=${setReply} editing=${editing} setEditing=${setEditing}/>
         ${blocked ? html`<div class="composer-blocked">You blocked ${displayName(s.users[other])}. <button class="link" onClick=${() => run(() => friends.unblock(other))}>Unblock</button> to message them.</div>`
           : html`<${Composer} c=${c} title=${title} reply=${reply} setReply=${setReply} setEditing=${setEditing}/>`}
@@ -212,7 +218,7 @@ function Message({ m, head, c, onReply, editing, setEditing, jump }) {
 
   if (m.kind === "system") {
     return html`<div class="msg system" id=${"m-" + m.id}>
-      <span class="sys-icon"><${Icon} name=${/left|removed/.test(m.body) ? "logout" : /renamed|name/.test(m.body) ? "edit" : "userPlus"} size=${16}/></span>
+      <span class="sys-icon"><${Icon} name=${/call|picked up/.test(m.body) ? "phone" : /left|removed/.test(m.body) ? "logout" : /renamed|name/.test(m.body) ? "edit" : "userPlus"} size=${16}/></span>
       <p><button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button> ${m.body} <time datetime=${m.created_at} title=${time}>${clock(Date.parse(m.created_at))}</time></p>
     </div>`;
   }

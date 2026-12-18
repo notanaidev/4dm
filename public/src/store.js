@@ -6,7 +6,7 @@ import { signal } from "./ui/kit.js";
 
 export const SUPABASE_URL = "https://vnserqkirzpuxnnqmouc.supabase.co";
 // A publishable key is meant to be public; row level security in the database is what protects data.
-const SUPABASE_KEY = "sb_publishable_kkCG90DbyPug8iFlqDapfA_gbv92MMR";
+export const SUPABASE_KEY = "sb_publishable_kkCG90DbyPug8iFlqDapfA_gbv92MMR";
 export const sb = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: "4dm-auth" } }) || null;
 
 const PROFILE = "id,username,display_name,avatar_url,bio,banned_at";
@@ -25,14 +25,18 @@ const blank = () => ({
   msgs: {}, // conversation id -> { list, more, loading, error }
   reactions: {}, // "message|user|emoji" -> reaction row
   typing: {}, // conversation id -> { user id: expires at }
+  calls: {}, // conversation id -> the call going on there (dm_calls row)
 });
 export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
 export const recovery = signal(false); // opened a password reset link
 
+// Other modules (calls, notifications) hook in here instead of store importing them.
+export const hooks = { reset: new Set(), ready: new Set(), call: new Set(), signOut: new Set() };
+
 const listeners = new Set();
 let queued = false;
 /** Re-render on the next frame; many live updates in a row become one render. */
-function notify() {
+export function notify() {
   if (queued) return;
   queued = true;
   requestAnimationFrame(() => { queued = false; listeners.forEach((l) => l()); titleBadge(); });
@@ -73,6 +77,7 @@ async function load(user) {
   if (channel) { sb.removeChannel(channel); channel = null; }
   Object.values(typingChans).forEach((c) => sb.removeChannel(c));
   for (const k of Object.keys(typingChans)) delete typingChans[k];
+  hooks.reset.forEach((f) => f());
   Object.assign(S, blank(), { user, error: null, live: "connecting" });
   if (!user) { S.status = "signedOut"; return notify(); }
   S.status = "loading"; notify();
@@ -82,11 +87,12 @@ async function load(user) {
     if (seq !== loadSeq) return;
     if (!me) { S.status = "needsProfile"; return notify(); }
     S.me = me; S.users[me.id] = me;
-    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox()]);
+    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls()]);
     if (seq !== loadSeq) return;
     S.status = "ready";
     subscribe();
     sweep();
+    hooks.ready.forEach((f) => f());
   } catch (e) {
     if (seq !== loadSeq) return;
     S.status = "error"; S.error = errText(e);
@@ -101,7 +107,10 @@ export const auth = {
   signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } }),
   reset: (email) => sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin }),
   setPassword: (password) => sb.auth.updateUser({ password }),
-  signOut: () => sb.auth.signOut(),
+  signOut: async () => {
+    for (const f of hooks.signOut) await Promise.resolve(f()).catch(() => {});
+    return sb.auth.signOut();
+  },
 };
 
 // ---------- Profiles and people ----------
@@ -161,7 +170,7 @@ async function loadBlocks() {
   S.blocked = Object.fromEntries(data.map((b) => [b.blocked_id, true]));
   await needUsers(Object.keys(S.blocked));
 }
-async function rpc(name, args) {
+export async function rpc(name, args) {
   const { data, error } = await sb.rpc(name, args);
   if (error) throw new Error(errText(error));
   return data;
@@ -455,6 +464,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_members" }, onMember)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_conversations" }, onConvo)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_friendships" }, () => loadRel().then(notify, () => {}))
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_calls" }, onCall)
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
         S.live = "live";
@@ -469,7 +479,7 @@ function subscribe() {
 /** Back after a dropped connection: anything could have changed, so reload what's on screen. */
 async function resync() {
   try {
-    await Promise.all([loadInbox(), loadRel()]);
+    await Promise.all([loadInbox(), loadRel(), loadCalls()]);
     for (const cid of Object.keys(S.msgs)) {
       const pending = S.msgs[cid].list.filter((m) => m.pending);
       delete S.msgs[cid];
@@ -507,6 +517,22 @@ function onMessage({ eventType, new: n, old: o }) {
   put(n.conversation_id, [n]);
   notify();
 }
+// ---------- Calls going on in your chats (the calling itself is in call.js) ----------
+async function loadCalls() {
+  const { data, error } = await sb.rpc("dm_active_calls");
+  if (error) throw error;
+  S.calls = {};
+  (data || []).forEach((k) => { S.calls[k.conversation_id] = k; });
+}
+function onCall({ new: n }) {
+  if (!n?.id) return;
+  if (n.ended_at) { if (S.calls[n.conversation_id]?.id === n.id) delete S.calls[n.conversation_id]; }
+  else S.calls[n.conversation_id] = n;
+  needUsers([n.started_by]);
+  hooks.call.forEach((f) => f(n));
+  notify();
+}
+
 const lastFields = (m) => ({ last_body: m.body, last_author: m.author_id, last_kind: m.kind, last_media: m.media_kind });
 
 function onReaction({ eventType, new: n, old: o }) {

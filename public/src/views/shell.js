@@ -11,6 +11,9 @@ import { ChatPage } from "./chat.js";
 import { SettingsPage } from "./settings.js";
 import { ProfileHost, PickerHost, SwitcherHost } from "./people.js";
 import { convoTitle } from "../lib/format.js";
+import { IncomingCall, CallDock } from "./call.js";
+import { ringFor } from "../call.js";
+import { clearNotes } from "../push.js";
 
 export function App() {
   const s = useStore();
@@ -47,19 +50,24 @@ function Layout({ route }) {
   const s = useStore();
   const phone = useMedia("(max-width: 859px)");
   const name = route.name || "home";
+  const chat = name === "c" ? route.param : null;
+  useEffect(() => { if (chat) clearNotes(chat); }, [chat]);
+  // Opened from a call notification: "#/c/<chat>?call=<call>"
+  useEffect(() => { if (route.query.call) ringFor(route.query.call); }, [route.query.call, !!s.calls[chat]]);
+  const calls = html`<${IncomingCall}/><${CallDock} here=${!!s.call && chat === s.call.cid}/>`;
   // Phones show one thing at a time; on the home screen that's the chat list.
-  if (phone && name === "home") return html`<div class="layout view-home">
+  if (phone && name === "home") return html`<div class=${"layout view-home" + (s.call ? " has-dock" : "")}>
     <main id="main" class="main" tabindex="-1"><${NetBar}/><${Sidebar} active="home"/></main>
-    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>
+    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>${calls}
   </div>`;
   const page = name === "c" && route.param ? html`<${ChatPage} key=${route.param} cid=${route.param}/>`
     : name === "settings" ? html`<${SettingsPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;
-  return html`<div class=${"layout view-" + name}>
+  return html`<div class=${"layout view-" + name + (s.call && chat !== s.call.cid ? " has-dock" : "")}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
     ${!phone && html`<${Sidebar} active=${name === "c" ? route.param : name}/>`}
     <main id="main" class="main" tabindex="-1"><${NetBar}/>${page}</main>
-    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>
+    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>${calls}
   </div>`;
 }
 

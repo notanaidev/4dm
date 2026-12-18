@@ -4,6 +4,7 @@ import { useStore, updateProfile, saveSettings, auth, clearMyData } from "../sto
 import { Avatar, Toggle, Segmented, Field, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { PageHead } from "./friends.js";
+import { enablePush, disablePush } from "../push.js";
 
 export function SettingsPage() {
   const s = useStore();
@@ -52,6 +53,8 @@ export function SettingsPage() {
         <p class="muted small"><${Icon} name="block" size=${14}/> People you block on 4dm are blocked on 4leaf too, and the other way round. See them in Friends, Blocked.</p>
       </div>
 
+      <${Notifications}/>
+
       <div class="card">
         <h2>Account</h2>
         <button class="btn btn-ghost" onClick=${() => auth.signOut()}><${Icon} name="logout" size=${18}/>Sign out</button>
@@ -62,4 +65,32 @@ export function SettingsPage() {
       </div>
     </div>
   </section>`;
+}
+
+const PUSH_TEXT = {
+  on: "You'll get a notification on this device for new messages, calls and friend requests, unless 4dm is open on screen.",
+  off: "Get a notification on this device for new messages, calls and friend requests.",
+  denied: "Notifications are blocked for 4dm in this browser. Allow them in the browser's site settings, then come back here.",
+  install: "On iPhone and iPad, add 4dm to your Home Screen first: tap Share, then Add to Home Screen, and open 4dm from there.",
+  unsupported: "This browser can't show notifications from websites. Try Chrome, Edge, Firefox or Safari.",
+  checking: "Checking…",
+};
+
+/** Turn phone notifications on or off for this device. */
+export function Notifications() {
+  const s = useStore();
+  const [busy, setBusy] = useState(false);
+  const flip = async (on) => {
+    setBusy(true);
+    try { await (on ? enablePush() : disablePush()); toast(on ? "Notifications on" : "Notifications off"); }
+    catch (x) { toast(x.message, "error"); }
+    setBusy(false);
+  };
+  const canToggle = s.push === "on" || s.push === "off";
+  return html`<div class="card">
+    <h2>Notifications</h2>
+    ${canToggle ? html`<${Toggle} id="push" label="Notifications on this device" desc=${PUSH_TEXT[s.push]} checked=${s.push === "on"} onChange=${(v) => !busy && flip(v)}/>`
+      : html`<p class="muted small"><${Icon} name="bell" size=${14}/> ${PUSH_TEXT[s.push] || PUSH_TEXT.checking}</p>`}
+    <p class="muted small">Each phone or computer is set up separately. Calls ring with sound only while 4dm is open; with it closed, you get a notification.</p>
+  </div>`;
 }

@@ -1,0 +1,118 @@
+// dm-push: sends phone notifications (Web Push) for 4dm.
+// Called only by the database (dm_push_hook) with a shared secret; it receives just an event and an id
+// and looks up everything else itself, so a forged request can't make it say anything.
+import { createClient } from "npm:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
+
+const env = Deno.env.toObject();
+const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+let config: Record<string, string> | null = null;
+
+type Note = { title: string; body: string; tag: string; url: string; kind: string; ttl: number; urgency: "high" | "normal" };
+const name = (p?: { display_name?: string; username?: string } | null) => p?.display_name || p?.username || "Someone";
+const clip = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+async function profile(id: string | null) {
+  if (!id) return null;
+  const { data } = await db.from("profiles").select("display_name, username").eq("id", id).maybeSingle();
+  return data;
+}
+// People who blocked `who` or whom `who` blocked (4leaf's block list).
+async function blockedWith(who: string) {
+  const { data } = await db.from("blocks").select("blocker_id, blocked_id").or(`blocker_id.eq.${who},blocked_id.eq.${who}`);
+  return new Set((data || []).map((b) => (b.blocker_id === who ? b.blocked_id : b.blocker_id)));
+}
+async function convo(cid: string) {
+  const { data: c } = await db.from("dm_conversations").select("id, kind, name").eq("id", cid).single();
+  const { data: m } = await db.from("dm_members").select("user_id").eq("conversation_id", cid);
+  return { ...c, members: (m || []).map((x) => x.user_id as string) };
+}
+
+async function build(event: string, id: string): Promise<{ to: string[]; note: Note } | null> {
+  if (event === "message") {
+    const { data: m } = await db.from("dm_messages").select("conversation_id, author_id, body, media_kind, kind").eq("id", id).maybeSingle();
+    if (!m || m.kind !== "text" || !m.author_id) return null;
+    const [c, a, blocked] = await Promise.all([convo(m.conversation_id), profile(m.author_id), blockedWith(m.author_id)]);
+    const what = m.body ? clip(m.body) : m.media_kind === "video" ? "Sent a video" : "Sent a picture";
+    return {
+      to: c.members.filter((u) => u !== m.author_id && !blocked.has(u)),
+      note: {
+        title: c.kind === "group" ? c.name || "Group chat" : name(a),
+        body: c.kind === "group" ? `${name(a)}: ${what}` : what,
+        tag: "c:" + c.id, url: "/#/c/" + c.id, kind: "message", ttl: 86400, urgency: "normal",
+      },
+    };
+  }
+  if (event === "call" || event === "missed") {
+    const { data: k } = await db.from("dm_calls").select("id, conversation_id, started_by, video").eq("id", id).maybeSingle();
+    if (!k || !k.started_by) return null;
+    const [c, a, blocked] = await Promise.all([convo(k.conversation_id), profile(k.started_by), blockedWith(k.started_by)]);
+    let to = c.members.filter((u) => u !== k.started_by && !blocked.has(u));
+    if (event === "missed") {
+      const { data: joined } = await db.from("dm_call_members").select("user_id").eq("call_id", id);
+      const was = new Set((joined || []).map((j) => j.user_id));
+      to = to.filter((u) => !was.has(u));
+    }
+    const where = c.kind === "group" ? ` in ${c.name || "your group"}` : "";
+    return {
+      to,
+      note: event === "call"
+        ? { title: name(a), body: `${k.video ? "Video" : "Voice"} call${where}`, tag: "call:" + id,
+            url: `/#/c/${c.id}?call=${id}`, kind: "call", ttl: 60, urgency: "high" }
+        : { title: name(a), body: `Missed call${where}`, tag: "call:" + id, url: "/#/c/" + c.id, kind: "missed", ttl: 86400, urgency: "normal" },
+    };
+  }
+  if (event === "request" || event === "accepted") {
+    const { data: f } = await db.from("dm_friendships").select("requester, addressee").eq("id", id).maybeSingle();
+    if (!f) return null;
+    const from = event === "request" ? f.requester : f.addressee;
+    const to = event === "request" ? f.addressee : f.requester;
+    const a = await profile(from);
+    return {
+      to: [to],
+      note: event === "request"
+        ? { title: "Friend request", body: `${name(a)} wants to be friends`, tag: "fr:" + from, url: "/#/friends/pending", kind: "friend", ttl: 604800, urgency: "normal" }
+        : { title: name(a), body: "accepted your friend request", tag: "fr:" + from, url: "/#/friends/all", kind: "friend", ttl: 604800, urgency: "normal" },
+    };
+  }
+  return null;
+}
+
+function same(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  if (!config) {
+    const { data, error } = await db.rpc("dm_push_config");
+    if (error || !data?.dm_push_hook) return new Response("Not configured", { status: 500 });
+    config = data;
+  }
+  if (!same(req.headers.get("x-dm-hook") || "", config!.dm_push_hook)) return new Response("Forbidden", { status: 403 });
+
+  const { event, id } = await req.json().catch(() => ({}));
+  if (typeof event !== "string" || typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) return new Response("Bad request", { status: 400 });
+  const out = await build(event, id);
+  if (!out || !out.to.length) return Response.json({ sent: 0 });
+
+  const { data: subs } = await db.from("dm_push_subs").select("id, endpoint, p256dh, auth").in("user_id", out.to);
+  const payload = JSON.stringify(out.note);
+  const vapidDetails = { subject: "https://4dm.pages.dev", publicKey: config!.dm_vapid_public, privateKey: config!.dm_vapid_private };
+  const gone: string[] = [];
+  const results = await Promise.allSettled((subs || []).map(async (s) => {
+    // web-push builds the encrypted request; fetch sends it (Deno's node https shim isn't needed).
+    const d = webpush.generateRequestDetails({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload,
+      { TTL: out.note.ttl, urgency: out.note.urgency, topic: out.note.tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32), vapidDetails });
+    const r = await fetch(d.endpoint, { method: d.method, headers: d.headers, body: d.body });
+    if (r.status === 404 || r.status === 410) gone.push(s.id);
+    else if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+  }));
+  if (gone.length) await db.from("dm_push_subs").delete().in("id", gone);
+  const failed = results.filter((r) => r.status === "rejected").map((r) => String((r as PromiseRejectedResult).reason));
+  if (failed.length) console.error("push failures", failed);
+  return Response.json({ sent: results.length - failed.length - gone.length, gone: gone.length, failed: failed.length });
+});

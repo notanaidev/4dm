@@ -14,10 +14,16 @@ Live: https://4dm.pages.dev
   rename, add and remove people. Anyone can leave; ownership passes on.
 - **Messages:** replies, edits, deletes, emoji reactions, image and video
   attachments, typing indicators, unread counts, live delivery.
+- **Calls:** voice and video calls in DMs and group chats, up to 4 people in a
+  call. Mute, camera on/off, switch camera, ringing screen, "call in progress"
+  bar to join, and a small call panel while you look at other chats.
+- **Phone notifications:** new messages, incoming and missed calls, friend
+  requests. Turned on per device in Settings. On iPhone and iPad they only work
+  after adding 4dm to the Home Screen (iOS 16.4 or later).
 - **Privacy:** choose whether anyone or only friends can DM you, and whether
   people can find you in search.
 
-Not included: voice or video calls, online status, servers or channels.
+Not included: online status, screen sharing, servers or channels.
 
 ## How it is built
 
@@ -27,6 +33,12 @@ Not included: voice or video calls, online status, servers or channels.
   Supabase project. It only adds `dm_*` tables and functions and reads 4leaf's
   `profiles` and `blocks`; it does not change any 4leaf table. Every table has
   row-level security; you only see chats you are in.
+- `supabase/calls-push.sql`: calls (who is in which call) and notification
+  subscriptions, applied after `4dm.sql`. The push keys live in Supabase Vault.
+- `supabase/functions/dm-push/`: sends the phone notifications. Only the
+  database calls it, with a secret from the vault.
+- `public/sw.js`: shows notifications and opens the right chat when tapped.
+  It caches nothing.
 - `supabase/functions/dm-media/`: signs Cloudinary uploads into the `4dm/`
   folder, cancels unused uploads, and deletes files whose message was deleted.
   Uses the Cloudinary secrets already stored in Supabase. No secret is in the
@@ -53,6 +65,14 @@ With Wrangler: `npx wrangler pages deploy public --project-name 4dm`.
   4leaf instead of 4dm.
 
 ## Known limits
+
+- Calls connect phones directly to each other with no relay server. On some
+  networks (often mobile data, school or work Wi-Fi) two people can't reach
+  each other; the call then says "Couldn't connect". Adding a TURN relay (for
+  example Cloudflare's) would fix that.
+- Group calls send your video to every other person, so 4 people is the limit.
+- The ring sound only plays while 4dm is open and you've tapped the page once.
+  With 4dm closed you get a notification instead.
 
 - Uploads count toward the same 50-per-day limit as 4leaf uploads.
 - Typing indicators use Supabase broadcast; they are best-effort.

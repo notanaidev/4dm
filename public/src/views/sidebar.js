@@ -1,8 +1,9 @@
 // The left column (the home screen on phones): find a chat, Friends, your DMs and groups, and you.
-import { html } from "../vendor/preact-htm.js";
+import { html, useState } from "../vendor/preact-htm.js";
+import { enablePush } from "../push.js";
 import { useStore, convoList, dmOther } from "../store.js";
 import { go } from "../router.js";
-import { Avatar } from "../ui/kit.js";
+import { Avatar, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { Logo } from "./auth.js";
 import { convoTitle, lastLine, displayName } from "../lib/format.js";
@@ -41,11 +42,13 @@ export function Sidebar({ active }) {
             aria-current=${active === c.id ? "page" : undefined}>
           <${ConvoIcon} c=${c}/>
           <span class="convo-main"><b>${title}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
+          ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`;
       })}</ul>`
       : html`<div class="side-empty"><p>No chats yet.</p><button class="btn btn-ghost sm" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${16}/>Add a friend</button></div>`}
     </div>
+    <${PushTip}/>
     <div class="me-bar">
       <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
         <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>@${s.me.username}</small></span>
@@ -53,4 +56,21 @@ export function Sidebar({ active }) {
       <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20}/></a>
     </div>
   </nav>`;
+}
+
+/** A one-time nudge to turn on notifications on this device. */
+function PushTip() {
+  const s = useStore();
+  const [gone, setGone] = useState(() => { try { return localStorage.getItem("4dm:pushTip") === "0"; } catch { return false; } });
+  if (gone || (s.push !== "off" && s.push !== "install")) return null;
+  const hide = () => { setGone(true); try { localStorage.setItem("4dm:pushTip", "0"); } catch {} };
+  const on = () => enablePush().then(() => toast("Notifications on"), (x) => toast(x.message, "error"));
+  return html`<div class="push-tip" role="region" aria-label="Notifications">
+    <${Icon} name="bell" size=${18}/>
+    <p>${s.push === "install" ? "To get notifications on iPhone, add 4dm to your Home Screen (Share, then Add to Home Screen)." : "Get notified about messages and calls on this device."}</p>
+    <span class="push-tip-btns">
+      ${s.push === "off" && html`<button class="btn btn-sun sm" onClick=${on}>Turn on</button>`}
+      <button class="icon-btn sm" onClick=${hide} aria-label="Dismiss" title="Dismiss"><${Icon} name="x" size=${16}/></button>
+    </span>
+  </div>`;
 }

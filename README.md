@@ -50,7 +50,7 @@ public/                 everything that's deployed (static, no build step)
     views/              one file per area: auth, onboarding, camera, chats, stories, friends, profile, shell
     vendor/             Preact + htm (single file, see vendor/LICENSES.md)
   styles/               base (tokens, type, controls), components, screens
-  fonts/                Unbounded (titles) and Atkinson Hyperlegible (text), self-hosted, OFL
+  fonts/                Unbounded (titles) and Atkinson Hyperlegible (text), self-hosted, Latin subsets, OFL
 test/                   node --test
 scripts/serve.js        local static server
 ```

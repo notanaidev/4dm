@@ -41,6 +41,7 @@ const P = {
   logout: html`<path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />`, // log-out
   alert: html`<circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" />`, // circle-alert
   block: html`<circle cx="12" cy="12" r="10" /><path d="M4.929 4.929 19.07 19.071" />`, // ban
+  trash: html`<path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />`, // trash-2
 };
 
 /** Decorative by default; pass `label` when the icon is the only content of a control's name. */

@@ -33,7 +33,7 @@ async function build(event: string, id: string): Promise<{ to: string[]; note: N
     const { data: m } = await db.from("dm_messages").select("conversation_id, author_id, body, media_kind, kind").eq("id", id).maybeSingle();
     if (!m || m.kind !== "text" || !m.author_id) return null;
     const [c, a, blocked] = await Promise.all([convo(m.conversation_id), profile(m.author_id), blockedWith(m.author_id)]);
-    const what = m.body ? clip(m.body) : m.media_kind === "video" ? "Sent a video" : "Sent a picture";
+    const what = m.body ? clip(m.body) : m.media_kind === "video" ? "Sent a video" : m.media_kind === "audio" ? "Sent a voice message" : "Sent a picture";
     return {
       to: c.members.filter((u) => u !== m.author_id && !blocked.has(u)),
       note: {

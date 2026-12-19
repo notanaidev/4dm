@@ -338,6 +338,7 @@ export async function toggleReaction(mid, emoji) {
 }
 
 const uuid = () => crypto.randomUUID();
+const kindOf = (f) => (f.type.startsWith("video/") ? "video" : f.type.startsWith("audio/") ? "audio" : "image");
 /** Sends text and/or files. Each file becomes its own message; the text rides on the first. */
 export function send(cid, { text = "", files = [], replyTo = null }) {
   const body = text.trim() || null;
@@ -347,7 +348,7 @@ export function send(cid, { text = "", files = [], replyTo = null }) {
     const local = {
       id: uuid(), conversation_id: cid, author_id: S.user.id, kind: "text", body: it.body,
       reply_to: i === 0 ? replyTo : null, created_at: new Date(now + i).toISOString(), pending: "sending",
-      media_kind: it.file ? (it.file.type.startsWith("video/") ? "video" : "image") : null,
+      media_kind: it.file ? kindOf(it.file) : null,
       localURL: it.file ? URL.createObjectURL(it.file) : null, progress: 0, _file: it.file,
     };
     S.msgs[cid].list.push(local);
@@ -397,7 +398,7 @@ async function media(body) {
   return data;
 }
 async function uploadFile(file, onProgress) {
-  const kind = file.type.startsWith("video/") ? "video" : "image";
+  const kind = kindOf(file);
   const signed = await media({ action: "sign", kind, type: file.type, size: file.size });
   const res = await new Promise((resolve, reject) => {
     const fd = new FormData();

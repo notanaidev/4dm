@@ -26,7 +26,7 @@ export function lastLine(c, users, me) {
   if (!c.last_kind) return c.kind === "group" ? `${(c.members || []).length} members` : "Say hi";
   const who = c.last_author === me ? "You" : displayName(users[c.last_author]);
   if (c.last_kind === "system") return `${who} ${c.last_body}`;
-  const what = c.last_body || (c.last_media === "video" ? "sent a video" : "sent a picture");
+  const what = c.last_body || `sent a ${mediaName(c.last_media).toLowerCase()}`;
   return c.kind === "group" || c.last_author === me ? `${who}: ${what}` : what;
 }
 
@@ -60,8 +60,11 @@ export function linkify(text) {
   return out;
 }
 
-/** Cloudinary address for an attachment. Videos are served as H.264 MP4 so every browser plays them. */
+export const mediaName = (kind) => ({ video: "Video", audio: "Voice message" })[kind] || "Picture";
+
+/** Cloudinary address for an attachment. Videos are served as H.264 MP4 and voice as MP3, so every browser plays them. */
 export function mediaURL(path, kind, variant = "full") {
+  if (kind === "audio") return `${CLOUD}/video/upload/${path}.mp3`;
   if (kind === "video") {
     return variant === "poster" ? `${CLOUD}/video/upload/so_0,c_limit,w_640,h_640/${path}.jpg`
       : `${CLOUD}/video/upload/c_limit,w_1280,h_1280,q_auto,vc_h264/${path}.mp4`;

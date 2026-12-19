@@ -2,7 +2,7 @@
 // typing indicator, and a members panel for group chats.
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
-  useStore, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
+  S, useStore, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
   toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor,
 } from "../store.js";
 import { go } from "../router.js";
@@ -11,7 +11,7 @@ import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
-import { convoTitle, displayName, groupMessages, linkify, mediaURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
+import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
@@ -237,7 +237,7 @@ function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
   return html`<article class=${"msg" + (head ? " head" : "") + (m.pending ? " pending " + m.pending : "") + (editing ? " editing" : "") + (sel ? " sel" : "")} id=${"m-" + m.id}
       aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,textarea,input")) setSel(!sel); }}>
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
-      <${Icon} name="reply" size=${14}/>${parent ? html`<${Avatar} user=${s.users[parent.author_id]} size=${16}/><b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || (parent.media_kind === "video" ? "Video" : "Picture")}</span>`
+      <${Icon} name="reply" size=${14}/>${parent ? html`<${Avatar} user=${s.users[parent.author_id]} size=${16}/><b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || mediaName(parent.media_kind)}</span>`
         : html`<span class="muted">Original message isn't loaded</span>`}</button>`}
     <div class="msg-row">
       <div class="gutter">${head ? html`<${Avatar} user=${author} size=${40} onClick=${() => openProfile(m.author_id)} decorative/>`
@@ -300,6 +300,11 @@ function Palette({ onPick, onClose }) {
 function Attachment({ m }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
+  if (m.media_kind === "audio") {
+    if (failed) return html`<div class="voice missing"><${Icon} name="alert" size=${16}/>This voice message isn't available any more.</div>`;
+    return html`<audio class="voice" src=${m.localURL || mediaURL(m.media_path, "audio")} controls preload="metadata"
+      aria-label=${`Voice message from ${displayName(S.users[m.author_id])}`} onError=${() => !m.localURL && setFailed(true)}/>`;
+  }
   const box = fitBox(m.media_w, m.media_h);
   const style = `width:${box.w}px;aspect-ratio:${box.w}/${box.h}`;
   if (failed) return html`<div class="attach missing" style=${style}><${Icon} name="alert"/><span>This file isn't available any more.</span></div>`;
@@ -346,6 +351,9 @@ function Composer({ c, title, reply, setReply, setEditing }) {
   const [files, setFiles] = useState([]); // { file, url }
   const [drag, setDrag] = useState(false);
   const ta = useRef(), picker = useRef();
+  const voice = useRecorder((file) => { send(c.id, { files: [file], replyTo: reply?.id || null }); setReply(null); });
+  const sendVoice = useRef();
+  useEffect(() => { if (voice.on) sendVoice.current?.focus(); }, [voice.on]);
   useEffect(() => { drafts[c.id] = text; }, [text]);
   useEffect(() => () => files.forEach((f) => URL.revokeObjectURL(f.url)), []);
   useEffect(() => { if (reply) ta.current?.focus(); }, [reply]);
@@ -378,6 +386,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
     }
   };
   const replyTo = reply && s.users[reply.author_id];
+  const empty = !text.trim() && !files.length;
   return html`<div class=${"composer" + (drag ? " drag" : "")}
       onDragOver=${(e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDrag(true); } }}
       onDragLeave=${() => setDrag(false)}
@@ -389,7 +398,12 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       <span class="staged-name">${f.file.name}</span>
       <button class="staged-x" onClick=${() => { URL.revokeObjectURL(f.url); setFiles(files.filter((_, j) => j !== i)); }} aria-label=${`Remove ${f.file.name}`}><${Icon} name="x" size=${14}/></button>
     </li>`)}</ul>`}
-    <div class="composer-row">
+    ${voice.on ? html`<div class="composer-row recording" onKeyDown=${(e) => e.key === "Escape" && voice.stop(false)}>
+      <button class="icon-btn" onClick=${() => voice.stop(false)} aria-label="Cancel recording" title="Cancel"><${Icon} name="trash" size=${20}/></button>
+      <span class="rec-dot" aria-hidden="true"/>
+      <span class="rec-time" role="timer" aria-live="off">${clockOf(voice.secs)}<small> / ${clockOf(VOICE_MAX)}</small></span>
+      <button class="send" onClick=${() => voice.stop(true)} aria-label="Send voice message" ref=${sendVoice}><${Icon} name="send" size=${20}/></button>
+    </div>` : html`<div class="composer-row">
       <button class="icon-btn" onClick=${() => picker.current.click()} aria-label="Attach pictures or videos" title="Attach pictures or videos"><${Icon} name="attach" size=${20}/></button>
       <input ref=${picker} type="file" accept="image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden
         onChange=${(e) => { addFiles([...e.target.files]); e.target.value = ""; }}/>
@@ -398,9 +412,56 @@ function Composer({ c, title, reply, setReply, setEditing }) {
         onInput=${(e) => { setText(e.target.value); grow(e.target); if (e.target.value) sendTyping(c.id); }}
         onKeyDown=${onKey}
         onPaste=${(e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } }}/>
-      <button class="send" onClick=${submit} disabled=${!text.trim() && !files.length} aria-label="Send"><${Icon} name="send" size=${20}/></button>
-    </div>
+      ${empty ? html`<button class="icon-btn" onClick=${voice.start} aria-label="Record a voice message" title="Record a voice message"><${Icon} name="mic" size=${20}/></button>`
+        : html`<button class="send" onClick=${submit} aria-label="Send"><${Icon} name="send" size=${20}/></button>`}
+    </div>`}
     ${drag && html`<div class="drop-hint" aria-hidden="true">Drop to attach</div>`}
   </div>`;
 }
 const drafts = {};
+
+// ---------- Voice messages ----------
+const VOICE_MAX = 5 * 60; // seconds
+const clockOf = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+/** Records from the microphone. stop(true) hands the recording to onDone; stop(false) throws it away. */
+function useRecorder(onDone) {
+  const [state, setState] = useState({ on: false, secs: 0 });
+  const r = useRef(null);
+  const stop = (keep) => {
+    const cur = r.current;
+    if (!cur) return;
+    r.current = null; cur.keep = keep;
+    clearInterval(cur.timer);
+    if (cur.mr.state !== "inactive") cur.mr.stop();
+    setState({ on: false, secs: 0 });
+  };
+  useEffect(() => () => stop(false), []); // leaving the chat throws the recording away
+  const start = async () => {
+    if (r.current) return;
+    if (!window.MediaRecorder) return toast("This browser can't record voice messages.", "error");
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch { return toast("4dm needs your microphone to record. Allow it in your browser's site settings.", "error"); }
+    // Chrome, Firefox and Android record WebM/Opus; iPhones record MP4/AAC.
+    const type = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
+    const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : {});
+    const cur = { mr, chunks: [], began: Date.now(), keep: false };
+    mr.ondataavailable = (e) => e.data.size && cur.chunks.push(e.data);
+    mr.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const secs = (Date.now() - cur.began) / 1000;
+      if (!cur.keep) return;
+      if (secs < 1) return toast("Hold on a little longer: that was too short to send.", "error");
+      const mime = (mr.mimeType || type || "audio/webm").split(";")[0];
+      onDone(new File(cur.chunks, `voice.${mime === "audio/mp4" ? "m4a" : mime.split("/")[1]}`, { type: mime }));
+    };
+    mr.start(1000);
+    cur.timer = setInterval(() => {
+      const secs = (Date.now() - cur.began) / 1000;
+      if (secs >= VOICE_MAX) stop(true); else setState({ on: true, secs });
+    }, 250);
+    r.current = cur;
+    setState({ on: true, secs: 0 });
+  };
+  return { ...state, start, stop };
+}

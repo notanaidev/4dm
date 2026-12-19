@@ -1,7 +1,7 @@
 // Dialogs about people: someone's profile, picking friends (new DM, new group, add to group),
 // and the quick switcher ("Find or start a chat").
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { useStore, friends, chats, convoList } from "../store.js";
+import { useStore, friends, chats, convoList, isOnline } from "../store.js";
 import { go } from "../router.js";
 import { Sheet, Avatar, signal, toast, confirmAction, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -33,8 +33,8 @@ export function ProfileHost() {
   const act = (fn) => async () => { setBusy(true); await run(fn); setBusy(false); };
   return html`<${Sheet} title=${displayName(u)} onClose=${close} small>
     <div class="profile">
-      <${Avatar} user=${u} size=${88}/>
-      <h3>${displayName(u)}</h3><p class="handle">@${u?.username}</p>
+      <${Avatar} user=${u} size=${88} online=${isOnline(id)}/>
+      <h3>${displayName(u)}</h3><p class="handle">@${u?.username}${isOnline(id) ? " · Online" : ""}</p>
       ${u?.bio && html`<p class="bio">${u.bio}</p>`}
       ${rel?.state === "friend" && html`<p class="since"><${Icon} name="check" size=${14}/>Friends</p>`}
     </div>

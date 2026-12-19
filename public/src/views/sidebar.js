@@ -1,7 +1,7 @@
 // The left column (the home screen on phones): find a chat, Friends, your DMs and groups, and you.
 import { html, useState } from "../vendor/preact-htm.js";
 import { enablePush } from "../push.js";
-import { useStore, convoList, dmOther } from "../store.js";
+import { useStore, convoList, dmOther, isOnline } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -12,7 +12,7 @@ import { openPicker, openSwitcher } from "./people.js";
 /** A DM shows the other person; a group shows its first two members overlapped. */
 export function ConvoIcon({ c, size = 36 }) {
   const s = useStore();
-  if (c.kind === "dm") return html`<${Avatar} user=${s.users[dmOther(c)]} size=${size}/>`;
+  if (c.kind === "dm") return html`<${Avatar} user=${s.users[dmOther(c)]} size=${size} online=${isOnline(dmOther(c))}/>`;
   const [a, b] = c.members.filter((id) => id !== s.user.id);
   return html`<span class="group-icon" style=${`--s:${size}px`} aria-hidden="true">
     ${b ? html`<${Avatar} user=${s.users[a]} size=${Math.round(size * 0.7)}/><${Avatar} user=${s.users[b]} size=${Math.round(size * 0.7)}/>`
@@ -41,7 +41,7 @@ export function Sidebar({ active }) {
         return html`<li key=${c.id}><a href=${"#/c/" + c.id} class=${"convo" + (active === c.id ? " on" : "") + (c.unread ? " unread" : "")}
             aria-current=${active === c.id ? "page" : undefined}>
           <${ConvoIcon} c=${c}/>
-          <span class="convo-main"><b>${title}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
+          <span class="convo-main"><b>${title}${c.kind === "dm" && isOnline(dmOther(c)) ? html`<span class="sr-only">, online</span>` : ""}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
           ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`;

@@ -50,6 +50,8 @@ export function SettingsPage() {
           options=${[{ value: "friends", label: "Friends only" }, { value: "everyone", label: "Everyone" }]}/>
         <${Toggle} id="disc" label="Show me in search" desc="Others can find you by name in Add Friend. Anyone who knows your exact username can still send a request."
           checked=${s.settings.discoverable} onChange=${(v) => setting({ discoverable: v })}/>
+        <${Toggle} id="online" label="Show when I'm online" desc="Others see a green dot on your picture while you have 4dm open."
+          checked=${s.settings.show_online} onChange=${(v) => setting({ show_online: v })}/>
         <p class="muted small"><${Icon} name="block" size=${14}/> People you block on 4dm are blocked on 4leaf too, and the other way round. See them in Friends, Blocked.</p>
       </div>
 

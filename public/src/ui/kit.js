@@ -88,12 +88,14 @@ export function Sheet({ title, onClose, children, small, wide, footer }) {
 // ---- Avatars ----
 /** The person's 4leaf picture, or their initials on black like 4leaf. */
 /** `decorative`: a mouse shortcut beside a name button that does the same thing, so screen readers skip it. */
-export function Avatar({ user, size = 40, onClick, label, decorative }) {
+/** `online`: adds the green dot. Screens also say "Online" in text, since the picture is hidden from screen readers. */
+export function Avatar({ user, size = 40, onClick, label, decorative, online }) {
   const [broken, setBroken] = useState(false);
   const pic = user?.avatar_url && !broken;
-  const inner = html`<span class="avatar" style=${`--s:${size}px`} aria-hidden="true">
+  let inner = html`<span class="avatar" style=${`--s:${size}px`} aria-hidden="true">
     ${pic ? html`<img src=${user.avatar_url} alt="" loading="lazy" onError=${() => setBroken(true)}/>` : html`<span>${size < 30 ? initials(user)[0] : initials(user)}</span>`}
   </span>`;
+  if (online) inner = html`<span class="av-wrap" style=${`--s:${size}px`}>${inner}<i class="online-dot" aria-hidden="true" title="Online"/></span>`;
   if (!onClick) return inner;
   if (decorative) return html`<button class="avatar-btn" onClick=${onClick} tabindex="-1" aria-hidden="true">${inner}</button>`;
   return html`<button class="avatar-btn" onClick=${onClick} aria-label=${label}>${inner}</button>`;

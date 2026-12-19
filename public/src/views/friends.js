@@ -1,6 +1,6 @@
 // Friends, like Discord's: everyone you've added, pending requests, people you blocked, and Add Friend.
 import { html, useState, useEffect } from "../vendor/preact-htm.js";
-import { useStore, friends } from "../store.js";
+import { useStore, friends, isOnline } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, Empty, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -38,7 +38,7 @@ const run = async (fn, ok) => { try { await fn(); ok && toast(ok); } catch (e) {
 function Person({ u, sub, children }) {
   return html`<li class="person">
     <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
-      <${Avatar} user=${u} size=${36}/><span><b>${displayName(u)}</b><small>${sub || "@" + u.username}</small></span>
+      <${Avatar} user=${u} size=${36} online=${isOnline(u.id)}/><span><b>${displayName(u)}</b><small>${sub || (isOnline(u.id) ? "Online" : "@" + u.username)}</small></span>
     </button>
     <span class="person-actions">${children}</span>
   </li>`;
@@ -49,7 +49,7 @@ function All() {
   const s = useStore();
   const [q, setQ] = useState("");
   const list = Object.entries(s.rel).filter(([id, r]) => r.state === "friend" && !s.blocked[id] && s.users[id]).map(([id]) => s.users[id])
-    .sort((a, b) => displayName(a).localeCompare(displayName(b)));
+    .sort((a, b) => isOnline(b.id) - isOnline(a.id) || displayName(a).localeCompare(displayName(b)));
   const ql = q.trim().toLowerCase().replace(/^@/, "");
   const shown = list.filter((u) => !ql || u.username.includes(ql) || displayName(u).toLowerCase().includes(ql));
   if (!list.length) return html`<${Empty} icon="friends" title="No friends yet" text="Add friends by their username, then message them or start a group chat.">

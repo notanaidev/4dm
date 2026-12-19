@@ -16,7 +16,7 @@ const PAGE = 50;
 const blank = () => ({
   user: null, // the signed-in account
   me: null, // their 4leaf profile
-  settings: { dm_from: "friends", discoverable: true },
+  settings: { dm_from: "friends", discoverable: true, show_online: true },
   users: {}, // id -> profile
   rel: {}, // other person's id -> { id: friendship row id, state: "friend" | "incoming" | "outgoing", at }
   blocked: {}, // ids you blocked (4leaf's block list)
@@ -26,6 +26,9 @@ const blank = () => ({
   reactions: {}, // "message|user|emoji" -> reaction row
   typing: {}, // conversation id -> { user id: expires at }
   calls: {}, // conversation id -> the call going on there (dm_calls row)
+  here: {}, // ids of people with 4dm open right now (who chose to show it)
+  reads: {}, // conversation id -> { user id: when they last read it }
+  previews: {}, // link -> { title, description, site, image } | null, or "loading"
 });
 export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
 export const recovery = signal(false); // opened a password reset link
@@ -75,6 +78,7 @@ export async function boot() {
 async function load(user) {
   const seq = ++loadSeq;
   if (channel) { sb.removeChannel(channel); channel = null; }
+  leaveOnline();
   Object.values(typingChans).forEach((c) => sb.removeChannel(c));
   for (const k of Object.keys(typingChans)) delete typingChans[k];
   hooks.reset.forEach((f) => f());
@@ -91,6 +95,7 @@ async function load(user) {
     if (seq !== loadSeq) return;
     S.status = "ready";
     subscribe();
+    joinOnline();
     sweep();
     hooks.ready.forEach((f) => f());
   } catch (e) {
@@ -141,7 +146,7 @@ export async function updateProfile(patch) {
 }
 
 async function loadSettings() {
-  const { data, error } = await sb.from("dm_settings").select("dm_from,discoverable").eq("user_id", S.user.id).maybeSingle();
+  const { data, error } = await sb.from("dm_settings").select("dm_from,discoverable,show_online").eq("user_id", S.user.id).maybeSingle();
   if (error) throw error;
   if (data) S.settings = data;
 }
@@ -150,6 +155,8 @@ export async function saveSettings(patch) {
   S.settings = { ...before, ...patch }; notify();
   const { error } = await sb.from("dm_settings").upsert({ user_id: S.user.id, ...S.settings });
   if (error) { S.settings = before; notify(); throw new Error(errText(error)); }
+  // Realtime checks who may show as online when the channel is joined, so join again.
+  if ("show_online" in patch && patch.show_online !== before.show_online) { leaveOnline(); joinOnline(); }
 }
 
 // ---------- Friends and blocks ----------
@@ -210,15 +217,16 @@ export const friends = {
 async function loadInbox() {
   const [inbox, mem] = await Promise.all([
     sb.rpc("dm_inbox"),
-    sb.from("dm_members").select("id,conversation_id,user_id,joined_at").order("joined_at"),
+    sb.from("dm_members").select("id,conversation_id,user_id,joined_at,last_read_at").order("joined_at"),
   ]);
   if (inbox.error) throw inbox.error;
   if (mem.error) throw mem.error;
   const convos = {};
   for (const c of inbox.data) convos[c.id] = { ...c, members: [] };
-  S.members = {};
+  S.members = {}; S.reads = {};
   for (const m of mem.data) {
     S.members[m.id] = m;
+    (S.reads[m.conversation_id] ||= {})[m.user_id] = m.last_read_at;
     convos[m.conversation_id]?.members.push(m.user_id);
   }
   S.convos = convos;
@@ -549,6 +557,9 @@ function onMember({ eventType, new: n, old: o }) {
     if (m.user_id === S.user.id) { removedFrom.set(S.convos[m.conversation_id] || null); dropConvo(m.conversation_id); return; }
     const c = S.convos[m.conversation_id];
     if (c) c.members = c.members.filter((id) => id !== m.user_id);
+  } else if (eventType === "UPDATE") {
+    // Someone read the chat: moves "Seen".
+    (S.reads[n.conversation_id] ||= {})[n.user_id] = n.last_read_at;
   } else if (eventType === "INSERT") {
     if (n.user_id === S.user.id || !S.convos[n.conversation_id]) { loadInbox().then(notify, () => {}); return; }
     S.members[n.id] = n;
@@ -564,6 +575,15 @@ function onConvo({ eventType, new: n, old: o }) {
   if (c) Object.assign(c, { name: n.name, owner_id: n.owner_id });
   notify();
 }
+/** In a DM: has the other person read up to your latest message? */
+export function seenLast(c) {
+  const other = dmOther(c), list = S.msgs[c.id]?.list || [];
+  const last = list.findLast((m) => !m.pending && m.kind === "text");
+  if (!other || !last || last.author_id !== S.user.id) return null;
+  const at = S.reads[c.id]?.[other];
+  return at && at >= last.created_at ? last.id : null;
+}
+
 export const removedFrom = signal(undefined); // a group you were removed from, for a notice
 
 /** Leave 4dm: deletes your chats, groups, friends and settings here. Your 4leaf account stays. */
@@ -571,6 +591,35 @@ export async function clearMyData() {
   await rpc("dm_clear_me");
   sweep();
   await load(S.user);
+}
+
+// ---------- Who's online ----------
+// shortcut: one presence channel for everyone on 4dm; fine for a few hundred people online, split per friend group past that.
+let onlineChan = null;
+async function joinOnline() {
+  if (!S.user) return;
+  await sb.realtime.setAuth();
+  const me = S.user.id, ch = (onlineChan = sb.channel("4dm-online", { config: { private: true, presence: { key: me } } }));
+  ch.on("presence", { event: "sync" }, () => {
+    if (ch !== onlineChan) return;
+    S.here = Object.fromEntries(Object.keys(ch.presenceState()).map((id) => [id, true]));
+    notify();
+  }).subscribe((st) => { if (st === "SUBSCRIBED" && S.settings.show_online) ch.track({}); });
+}
+function leaveOnline() {
+  if (onlineChan) sb.removeChannel(onlineChan);
+  onlineChan = null; S.here = {};
+}
+export const isOnline = (id) => !!id && id !== S.user?.id && !!S.here[id] && !S.blocked[id];
+
+// ---------- Link previews ----------
+/** The preview for a link, fetched once through the dm-preview function (which keeps it a week). */
+export function previewFor(url) {
+  if (url in S.previews) return S.previews[url] === "loading" ? null : S.previews[url];
+  S.previews[url] = "loading";
+  sb.functions.invoke("dm-preview", { body: { url } })
+    .then(({ data, error }) => { S.previews[url] = error ? null : data?.preview || null; notify(); });
+  return null;
 }
 
 function titleBadge() {

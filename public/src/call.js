@@ -19,9 +19,9 @@ let chan = null, pingTimer = null, aloneTimer = null, wake = null;
 let heard = {}; // userId -> last { mic, cam } they announced, even before their connection exists
 
 // ---------- Your camera and microphone ----------
+const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 async function getMedia(video) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls.");
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   try {
     return await navigator.mediaDevices.getUserMedia({ audio, video: video ? cameraConstraints("user") : false });
   } catch (e) {
@@ -175,10 +175,35 @@ export async function flipCam() {
   await setVideo(track); notify();
 }
 // Every connection keeps a video slot from the start, so turning the camera on or off never renegotiates.
-async function setVideo(track) {
-  await Promise.all(Object.values(S.call.peers).map((p) => videoSender(p.pc)?.replaceTrack(track).catch(() => {})));
+async function setVideo(track) { await setTrack("video", track); }
+async function setTrack(kind, track) {
+  await Promise.all(Object.values(S.call.peers).map((p) => sender(p.pc, kind)?.replaceTrack(track).catch(() => {})));
 }
-const videoSender = (pc) => pc.getTransceivers().find((t) => t.receiver.track?.kind === "video")?.sender;
+const sender = (pc, kind) => pc.getTransceivers().find((t) => t.receiver.track?.kind === kind)?.sender;
+
+// ---------- Coming back to the tab ----------
+// Phones pause or stop the camera and microphone while 4dm is in the background, and some browsers pause
+// video playback in hidden tabs. Coming back: restart whatever stopped, and re-render so every video plays again.
+document.addEventListener("visibilitychange", async () => {
+  const c = S.call;
+  if (document.visibilityState !== "visible" || !c) return;
+  notify();
+  if (!wake || wake.released) try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+  const [a] = c.local.getAudioTracks(), [v] = c.local.getVideoTracks();
+  const want = { audio: a?.readyState === "ended" && audio, video: c.cam && (!v || v.readyState === "ended") && cameraConstraints(c.facing) };
+  if (!want.audio && !want.video) return;
+  let fresh;
+  try { fresh = await navigator.mediaDevices.getUserMedia(want); }
+  catch { return toast("Your camera or microphone stopped. Turn it off and on again.", "error"); }
+  if (S.call !== c) return fresh.getTracks().forEach((t) => t.stop());
+  for (const t of fresh.getTracks()) {
+    c.local.getTracks().filter((o) => o.kind === t.kind).forEach((o) => { o.stop(); c.local.removeTrack(o); });
+    if (t.kind === "audio") t.enabled = c.mic;
+    c.local.addTrack(t);
+    await setTrack(t.kind, t);
+  }
+  notify();
+});
 
 // ---------- Connections ----------
 // The person with the smaller id makes the offer, so two people never offer to each other at once.
@@ -196,7 +221,12 @@ function makePeer(uid, offerer) {
   const p = { pc, stream: new MediaStream(), mic: true, cam: false, ...heard[uid], state: "connecting", offerer, pending: [] };
   c.peers[uid] = p;
   pc.onicecandidate = (e) => e.candidate && signal(uid, { candidate: e.candidate.toJSON() });
-  pc.ontrack = (e) => { p.stream.addTrack(e.track); notify(); };
+  pc.ontrack = (e) => {
+    p.stream.addTrack(e.track);
+    // A muted track means no picture is arriving (their app is in the background): show their avatar, not a frozen frame.
+    e.track.onmute = e.track.onunmute = notify;
+    notify();
+  };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
     p.state = st === "connected" ? "live" : st === "failed" ? "failed" : st === "disconnected" ? "reconnecting" : p.state;

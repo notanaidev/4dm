@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
   useStore, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
-  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends,
+  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor,
 } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
@@ -11,7 +11,7 @@ import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
-import { convoTitle, displayName, groupMessages, linkify, mediaURL, fitBox, typingText, stamp } from "../lib/format.js";
+import { convoTitle, displayName, groupMessages, linkify, mediaURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
@@ -126,7 +126,7 @@ function Members({ c }) {
   return html`<h2 class="list-head">Members — ${list.length}</h2>
     <ul class="people members">${list.map((u) => html`<li class="person" key=${u.id}>
       <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
-        <${Avatar} user=${u} size=${32}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""}</b><small>@${u.username}</small></span>
+        <${Avatar} user=${u} size=${32} online=${isOnline(u.id)}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""}</b><small>${isOnline(u.id) ? "Online" : "@" + u.username}</small></span>
         ${u.id === c.owner_id && html`<span class="crown" title="Group owner"><${Icon} name="crown" size=${16} label="Group owner"/></span>`}
       </button>
       ${owner && u.id !== s.user.id && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the group`} title="Remove from group"
@@ -144,6 +144,7 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
   const [unseenBelow, setUnseenBelow] = useState(false);
   const rows = groupMessages(list);
   const lastId = list.at(-1)?.id;
+  const seenId = seenLast(c);
 
   // Keep the view pinned to the newest message unless you've scrolled up; keep your place when older ones load above.
   useLayoutEffect(() => {
@@ -153,7 +154,7 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
     const mine = list.at(-1)?.author_id === s.user.id && list.at(-1)?.pending;
     if (stick.current || mine) { el.scrollTop = el.scrollHeight; setUnseenBelow(false); }
     else if (lastId) setUnseenBelow(true);
-  }, [list.length, lastId, typingIn(c.id).length]);
+  }, [list.length, lastId, typingIn(c.id).length, seenId]);
 
   useEffect(() => {
     if (!top.current) return;
@@ -189,7 +190,7 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
       ${box && !box.more && !box.loading && html`<${ChatStart} c=${c} title=${title}/>`}
       ${rows.map(({ m, head, day }) => html`
         ${day && html`<div class="day" role="separator"><span>${dayLabel(Date.parse(m.created_at))}</span></div>`}
-        <${Message} key=${m.id} m=${m} head=${head} c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump}/>`)}
+        <${Message} key=${m.id} m=${m} head=${head} c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump} seen=${m.id === seenId}/>`)}
     </div>
     ${unseenBelow && html`<button class="new-below" onClick=${() => { scroller.current.scrollTop = scroller.current.scrollHeight; setUnseenBelow(false); }}>New messages <${Icon} name="next" size=${14}/></button>`}
     <div class="typing" aria-live="polite">${typers.length > 0 && html`<span class="dots" aria-hidden="true"><i/><i/><i/></span>${typingText(typers)}`}</div>
@@ -207,7 +208,7 @@ function ChatStart({ c, title }) {
   </div>`;
 }
 
-function Message({ m, head, c, onReply, editing, setEditing, jump }) {
+function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
   const s = useStore();
   const author = s.users[m.author_id] || { username: "deleted", display_name: "Deleted account" };
   const mine = m.author_id === s.user.id;
@@ -246,7 +247,7 @@ function Message({ m, head, c, onReply, editing, setEditing, jump }) {
           <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
           : m.body && html`<p class="body">${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}</p>`}
-        ${m.media_kind && html`<${Attachment} m=${m}/>`}
+        ${m.media_kind ? html`<${Attachment} m=${m}/>` : !m.pending && !editing && m.body && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
         ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
           <button class="link" onClick=${() => retrySend(c.id, m.id)}>Retry</button> · <button class="link" onClick=${() => discard(c.id, m.id)}>Delete</button></p>`}
@@ -255,6 +256,7 @@ function Message({ m, head, c, onReply, editing, setEditing, jump }) {
             onClick=${() => react(r.emoji)}><span>${r.emoji}</span>${r.count}</button>`)}
           <button class="reaction add" onClick=${() => setPalette(!palette)} aria-label="Add reaction"><${Icon} name="smile" size=${16}/></button></div>`}
         ${palette && html`<${Palette} onPick=${react} onClose=${() => setPalette(false)}/>`}
+        ${seen && html`<p class="seen"><${Icon} name="check" size=${14}/>Seen</p>`}
       </div>
       ${!m.pending && !editing && html`<div class="tools" role="toolbar" aria-label="Message actions">
         ${QUICK.slice(0, 3).map((e) => html`<button onClick=${() => react(e)} aria-label=${`React with ${e}`} title=${`React ${e}`}>${e}</button>`)}
@@ -266,6 +268,21 @@ function Message({ m, head, c, onReply, editing, setEditing, jump }) {
       </div>`}
     </div>
   </article>`;
+}
+
+/** A card for the first link in a message: title, site, description and picture. */
+function LinkPreview({ body }) {
+  useStore();
+  const [badPic, setBadPic] = useState(false);
+  const href = linkify(body).find((p) => p.href)?.href;
+  const p = href && previewFor(href);
+  if (!p) return null;
+  // The picture comes through Cloudinary so the site never sees who is reading.
+  const pic = p.image && !badPic && `${CLOUD}/image/fetch/c_limit,w_480,h_480,f_auto,q_auto/${encodeURIComponent(p.image)}`;
+  return html`<a class="preview" href=${href} target="_blank" rel="noopener noreferrer nofollow">
+    <span class="preview-text"><small>${p.site}</small><b>${p.title}</b>${p.description && html`<span>${p.description}</span>`}</span>
+    ${pic && html`<img src=${pic} alt="" loading="lazy" onError=${() => setBadPic(true)}/>`}
+  </a>`;
 }
 
 function Palette({ onPick, onClose }) {

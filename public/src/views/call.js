@@ -60,7 +60,7 @@ function Media({ stream, video, muted, mirror }) {
 }
 
 function Tile({ user, stream, cam, mic, me, state, mirror }) {
-  const showVideo = cam && stream?.getVideoTracks().some((t) => t.readyState === "live");
+  const showVideo = cam && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
   const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : "";
   return html`<figure class=${"tile" + (showVideo ? " has-video" : "")}>
     ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror}/>` : html`<${Avatar} user=${user} size=${72}/>`}

@@ -55,14 +55,12 @@ Local runs talk to the live Supabase project, so you need a real 4leaf account.
 
 ## Deploy
 
-Cloudflare Pages project `4dm`, uploaded straight from `public/` (no build).
-With Wrangler: `npx wrangler pages deploy public --project-name 4dm`.
+Every push to `main` deploys automatically: the Cloudflare Pages project `4dm`
+is connected to this repo and publishes the `public/` folder as is (no build
+step). Pushes to other branches get their own preview address.
 
-## Setup still needed in Supabase
-
-- Auth → URL Configuration → Redirect URLs: add `https://4dm.pages.dev/**`.
-  Without it, sign-up confirmation and password-reset emails send people to
-  4leaf instead of 4dm.
+The Supabase functions in `supabase/functions/` are not deployed by a push;
+deploy them separately with `npx supabase functions deploy <name>`.
 
 ## Known limits
 

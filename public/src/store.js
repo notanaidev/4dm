@@ -20,7 +20,9 @@ const blank = () => ({
   users: {}, // id -> profile
   rel: {}, // other person's id -> { id: friendship row id, state: "friend" | "incoming" | "outgoing", at }
   blocked: {}, // ids you blocked (4leaf's block list)
-  convos: {}, // id -> conversation with members[], unread and last_* fields
+  convos: {}, // id -> conversation with members[], unread and last_* fields (topic chats have topic_id)
+  topics: {}, // id -> topic (name, icon, owner_id, invite_code) with members[]
+  tmembers: {}, // topic member row id -> { topic_id, user_id }, to read live removals
   members: {}, // member row id -> { conversation_id, user_id }, to read live removals
   msgs: {}, // conversation id -> { list, more, loading, error }
   reactions: {}, // "message|user|emoji" -> reaction row
@@ -215,12 +217,22 @@ export const friends = {
 
 // ---------- Conversations ----------
 async function loadInbox() {
-  const [inbox, mem] = await Promise.all([
+  // shortcut: loads every member row of every chat you're in; fine for small topics, page it if topics get big.
+  const [inbox, mem, topics, tmem] = await Promise.all([
     sb.rpc("dm_inbox"),
     sb.from("dm_members").select("id,conversation_id,user_id,joined_at,last_read_at").order("joined_at"),
+    sb.from("dm_topics").select("id,name,icon,owner_id,invite_code,created_at"),
+    sb.from("dm_topic_members").select("id,topic_id,user_id,joined_at").order("joined_at"),
   ]);
-  if (inbox.error) throw inbox.error;
-  if (mem.error) throw mem.error;
+  for (const r of [inbox, mem, topics, tmem]) if (r.error) throw r.error;
+  S.topics = Object.fromEntries(topics.data.map((t) => [t.id, { ...t, members: [], joined: null }]));
+  S.tmembers = {};
+  for (const m of tmem.data) {
+    const t = S.topics[m.topic_id];
+    if (!t) continue;
+    S.tmembers[m.id] = m; t.members.push(m.user_id);
+    if (m.user_id === S.user.id) t.joined = m.joined_at;
+  }
   const convos = {};
   for (const c of inbox.data) convos[c.id] = { ...c, members: [] };
   S.members = {}; S.reads = {};
@@ -230,9 +242,17 @@ async function loadInbox() {
     convos[m.conversation_id]?.members.push(m.user_id);
   }
   S.convos = convos;
-  await needUsers(mem.data.map((m) => m.user_id).concat(inbox.data.map((c) => c.last_author)));
+  await needUsers(mem.data.map((m) => m.user_id).concat(inbox.data.map((c) => c.last_author), tmem.data.map((m) => m.user_id)));
 }
-export const convoList = () => Object.values(S.convos).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+/** DMs and group chats, newest first. Topic chats live under their topic. */
+export const convoList = () => Object.values(S.convos).filter((c) => !c.topic_id).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+/** Your topics in the order you joined them. */
+export const topicList = () => Object.values(S.topics).sort((a, b) => (a.joined || "").localeCompare(b.joined || ""));
+/** A topic's chats: #general first, then A to Z. */
+export const topicChats = (tid) => Object.values(S.convos).filter((c) => c.topic_id === tid)
+  .sort((a, b) => (b.name === "general") - (a.name === "general") || a.name.localeCompare(b.name));
+export const topicUnread = (tid) => topicChats(tid).reduce((n, c) => n + (c.unread || 0), 0);
+export const homeUnread = () => convoList().reduce((n, c) => n + (c.unread || 0), 0);
 export const unreadTotal = () => Object.values(S.convos).reduce((n, c) => n + (c.unread || 0), 0);
 /** The other person in a DM. */
 export const dmOther = (c) => c?.kind === "dm" ? c.members.find((id) => id !== S.user.id) : null;
@@ -250,6 +270,29 @@ export const chats = {
   async kick(cid, uid) { await rpc("dm_kick", { cid, who: uid }); await loadInbox(); notify(); },
   async leave(cid) { await rpc("dm_leave", { cid }); dropConvo(cid); },
 };
+
+const reload = async () => { await loadInbox(); notify(); };
+export const topics = {
+  async create(name, icon) { const tid = await rpc("dm_create_topic", { tname: name.trim(), ticon: icon || null }); await reload(); return tid; },
+  async edit(tid, name, icon) { await rpc("dm_edit_topic", { tid, tname: name.trim(), ticon: icon || null }); Object.assign(S.topics[tid], { name: name.trim(), icon: icon || null }); notify(); },
+  async add(tid, ids) { await rpc("dm_topic_add", { tid, people: ids }); await reload(); },
+  async invite(tid) { const code = await rpc("dm_topic_invite", { tid }); S.topics[tid].invite_code = code; notify(); return code; },
+  async resetInvite(tid) { const code = await rpc("dm_topic_reset_invite", { tid }); S.topics[tid].invite_code = code; notify(); return code; },
+  async preview(code) { return (await rpc("dm_topic_preview", { code }))?.[0] || null; },
+  async join(code) { const tid = await rpc("dm_join_topic", { code }); await reload(); return tid; },
+  async leave(tid) { await rpc("dm_leave_topic", { tid }); dropTopic(tid); },
+  async kick(tid, uid) { await rpc("dm_topic_kick", { tid, who: uid }); await reload(); },
+  async createChat(tid, name) { const cid = await rpc("dm_create_channel", { tid, cname: name }); await reload(); return cid; },
+  async renameChat(cid, name) { await rpc("dm_rename_channel", { cid, cname: name }); await reload(); },
+  async deleteChat(cid) { await rpc("dm_delete_channel", { cid }); dropConvo(cid); },
+};
+export const inviteLink = (code) => `${location.origin}/#/join/${code}`;
+function dropTopic(tid) {
+  for (const c of topicChats(tid)) dropConvo(c.id);
+  delete S.topics[tid];
+  for (const [id, m] of Object.entries(S.tmembers)) if (m.topic_id === tid) delete S.tmembers[id];
+  notify();
+}
 function dropConvo(cid) {
   delete S.convos[cid]; delete S.msgs[cid]; leaveTyping(cid);
   for (const [id, m] of Object.entries(S.members)) if (m.conversation_id === cid) delete S.members[id];
@@ -474,6 +517,8 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_conversations" }, onConvo)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_friendships" }, () => loadRel().then(notify, () => {}))
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_calls" }, onCall)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_topics" }, onTopic)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_members" }, onTopicMember)
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
         S.live = "live";
@@ -555,7 +600,11 @@ function onMember({ eventType, new: n, old: o }) {
     const m = S.members[o.id];
     if (!m) return;
     delete S.members[o.id];
-    if (m.user_id === S.user.id) { removedFrom.set(S.convos[m.conversation_id] || null); dropConvo(m.conversation_id); return; }
+    if (m.user_id === S.user.id) {
+      const c = S.convos[m.conversation_id];
+      if (!c?.topic_id) removedFrom.set(c || null); // leaving a topic says so once, in onTopicMember
+      dropConvo(m.conversation_id); return;
+    }
     const c = S.convos[m.conversation_id];
     if (c) c.members = c.members.filter((id) => id !== m.user_id);
   } else if (eventType === "UPDATE") {
@@ -576,6 +625,31 @@ function onConvo({ eventType, new: n, old: o }) {
   if (c) Object.assign(c, { name: n.name, owner_id: n.owner_id });
   notify();
 }
+function onTopic({ eventType, new: n, old: o }) {
+  if (eventType === "DELETE") { if (S.topics[o.id]) dropTopic(o.id); return; }
+  const t = S.topics[n.id];
+  if (t) Object.assign(t, { name: n.name, icon: n.icon, owner_id: n.owner_id, invite_code: n.invite_code });
+  notify();
+}
+function onTopicMember({ eventType, new: n, old: o }) {
+  if (eventType === "DELETE") {
+    const m = S.tmembers[o.id];
+    if (!m) return; // delete events reach everyone; only rows we know about matter
+    delete S.tmembers[o.id];
+    const t = S.topics[m.topic_id];
+    if (m.user_id === S.user.id) { if (t) { removedFromTopic.set(t.name); dropTopic(t.id); } return; }
+    if (t) t.members = t.members.filter((id) => id !== m.user_id);
+  } else if (eventType === "INSERT") {
+    if (n.user_id === S.user.id || !S.topics[n.topic_id]) { loadInbox().then(notify, () => {}); return; }
+    S.tmembers[n.id] = n;
+    const t = S.topics[n.topic_id];
+    if (!t.members.includes(n.user_id)) t.members.push(n.user_id);
+    needUsers([n.user_id]);
+  }
+  notify();
+}
+export const removedFromTopic = signal(undefined); // name of a topic you left or were removed from
+
 /** In a DM: has the other person read up to your latest message? */
 export function seenLast(c) {
   const other = dmOther(c), list = S.msgs[c.id]?.list || [];

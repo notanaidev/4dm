@@ -14,6 +14,7 @@ export function initials(u) {
 /** A group's name, or its people: "Maya, Theo and 2 others". DMs are named after the other person. */
 export function convoTitle(c, users, me) {
   if (!c) return "";
+  if (c.kind === "channel") return "#" + c.name;
   if (c.kind === "group" && c.name) return c.name;
   const others = (c.members || []).filter((id) => id !== me).map((id) => displayName(users[id]));
   if (!others.length) return c.kind === "group" ? "Just you" : "Deleted account";

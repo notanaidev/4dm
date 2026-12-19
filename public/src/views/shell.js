@@ -1,8 +1,8 @@
 // App frame: picks the screen for the account's state, then lays out the chat list beside the page.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
-import { useStore, boot, retry, auth, removedFrom, S } from "../store.js";
+import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S } from "../store.js";
 import { useRoute, go } from "../router.js";
-import { Toasts, ConfirmHost, toast } from "../ui/kit.js";
+import { Toasts, ConfirmHost, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { AuthScreen, SetupScreen, ResetPassword, Logo } from "./auth.js";
 import { Sidebar } from "./sidebar.js";
@@ -10,6 +10,7 @@ import { FriendsPage } from "./friends.js";
 import { ChatPage } from "./chat.js";
 import { SettingsPage } from "./settings.js";
 import { ProfileHost, PickerHost, SwitcherHost } from "./people.js";
+import { TopicHost, JoinPage, topicStart, rememberChat } from "./topics.js";
 import { convoTitle } from "../lib/format.js";
 import { IncomingCall, CallDock } from "./call.js";
 import { ringFor } from "../call.js";
@@ -26,6 +27,13 @@ export function App() {
     removedFrom.set(undefined);
     if (route.name === "c") go("#/");
   }, [removed]);
+  const leftTopic = removedFromTopic.use();
+  useEffect(() => {
+    if (leftTopic === undefined) return;
+    toast(`You were removed from ${leftTopic}.`);
+    removedFromTopic.set(undefined);
+    if (route.name === "c" || route.name === "t") go("#/");
+  }, [leftTopic]);
 
   let screen;
   if (s.status === "loading") screen = html`<main class="splash" aria-busy="true"><${Logo} big/><span class="spinner" aria-label="Loading"/></main>`;
@@ -51,23 +59,36 @@ function Layout({ route }) {
   const phone = useMedia("(max-width: 859px)");
   const name = route.name || "home";
   const chat = name === "c" ? route.param : null;
+  // The topic on screen: the one a topic link names, or the one the open chat belongs to.
+  const topic = name === "t" ? route.param : chat ? s.convos[chat]?.topic_id || null : null;
+  useEffect(() => { if (topic && chat) rememberChat(topic, chat); }, [topic, chat]);
+  // On computers a topic opens straight into its last chat; phones show the topic's chat list first.
+  useEffect(() => {
+    if (name !== "t" || phone || !s.topics[route.param]) return;
+    const cid = topicStart(route.param);
+    if (cid) location.replace("#/c/" + cid);
+  }, [name, route.param, phone, !!s.topics[route.param]]);
   useEffect(() => { if (chat) clearNotes(chat); }, [chat]);
   // Opened from a call notification: "#/c/<chat>?call=<call>"
   useEffect(() => { if (route.query.call) ringFor(route.query.call); }, [route.query.call, !!s.calls[chat]]);
   const calls = html`<${IncomingCall}/><${CallDock} here=${!!s.call && chat === s.call.cid}/>`;
+  const hosts = html`<${ProfileHost}/><${PickerHost}/><${SwitcherHost}/><${TopicHost}/>`;
   // Phones show one thing at a time; on the home screen that's the chat list.
-  if (phone && name === "home") return html`<div class=${"layout view-home" + (s.call ? " has-dock" : "")}>
-    <main id="main" class="main" tabindex="-1"><${NetBar}/><${Sidebar} active="home"/></main>
-    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>${calls}
+  if (phone && (name === "home" || (name === "t" && s.topics[route.param]))) return html`<div class=${"layout view-home" + (s.call ? " has-dock" : "")}>
+    <main id="main" class="main" tabindex="-1"><${NetBar}/><${Sidebar} active="home" topic=${topic}/></main>
+    ${hosts}${calls}
   </div>`;
   const page = name === "c" && route.param ? html`<${ChatPage} key=${route.param} cid=${route.param}/>`
+    : name === "join" && route.param ? html`<${JoinPage} key=${route.param} code=${route.param}/>`
+    : name === "t" ? (s.topics[route.param] ? html`<section class="page center-page"><span class="spinner" aria-label="Loading"/></section>`
+      : html`<section class="page"><${Empty} icon="chat" title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
     : name === "settings" ? html`<${SettingsPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;
   return html`<div class=${"layout view-" + name + (s.call && chat !== s.call.cid ? " has-dock" : "")}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
-    ${!phone && html`<${Sidebar} active=${name === "c" ? route.param : name}/>`}
+    ${!phone && html`<${Sidebar} active=${name === "c" ? route.param : name} topic=${topic}/>`}
     <main id="main" class="main" tabindex="-1"><${NetBar}/>${page}</main>
-    <${ProfileHost}/><${PickerHost}/><${SwitcherHost}/>${calls}
+    ${hosts}${calls}
   </div>`;
 }
 

@@ -53,6 +53,14 @@ npm test        # unit tests for the formatting and grouping helpers
 
 Local runs talk to the live Supabase project, so you need a real 4leaf account.
 
+## Topics
+
+Topics are Discord-style spaces: a topic has members and several chats (`#general`, `#advice`…).
+Each topic chat is an ordinary conversation (`kind = 'channel'`) with every topic member in it, so
+messages, calls, voice, reactions and notifications work the same as in group chats. Joining is by
+invite: members add friends or share the topic's invite link (`/#/join/<code>`); the owner can reset it.
+Calls in topic chats don't ring anyone; people drop in. Schema and rules: `supabase/topics.sql`.
+
 ## Deploy
 
 Every push to `main` deploys automatically: the Cloudflare Pages project `4dm`

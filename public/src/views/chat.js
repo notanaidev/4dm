@@ -2,7 +2,7 @@
 // typing indicator, and a members panel for group chats.
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
-  S, useStore, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
+  S, useStore, topics, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
   toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor,
 } from "../store.js";
 import { go } from "../router.js";
@@ -11,6 +11,7 @@ import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
+import { openTopic } from "./topics.js";
 import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
@@ -33,7 +34,9 @@ export function ChatPage({ cid }) {
   if (!c) return html`<section class="page"><${Empty} icon="chat" title="Chat not found" text="It may have been deleted, or you're no longer in it.">
     <button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`;
 
-  const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), group = c.kind === "group";
+  // Groups and topic chats both show members; a topic chat's people and settings belong to its topic.
+  const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), group = c.kind !== "dm", topic = c.topic_id && s.topics[c.topic_id];
+  const invite = () => (topic ? openTopic({ mode: "invite", tid: topic.id }) : openPicker({ mode: "add", cid }));
   const blocked = other && s.blocked[other];
   const toggleMembers = () => {
     if (matchMedia("(max-width: 1099px)").matches) return setMembersSheet(true);
@@ -43,15 +46,15 @@ export function ChatPage({ cid }) {
   const inCall = s.call?.cid === cid && expanded;
   return html`<section class=${"chat" + (group && members ? " with-members" : "") + (inCall ? " call-open" : "")} aria-label=${title}>
     <header class="page-head chat-head">
-      <button class="icon-btn phone-only" onClick=${() => go("#/")} aria-label="Back to chats"><${Icon} name="back"/></button>
+      <button class="icon-btn phone-only" onClick=${() => go(topic ? "#/t/" + topic.id : "#/")} aria-label=${topic ? `Back to ${topic.name}` : "Back to chats"}><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
         <${ConvoIcon} c=${c} size=${28}/><h1>${title}</h1>
       </button>
       <span class="head-end">
         <${CallButtons} c=${c}/>
-        ${group && html`<button class="icon-btn" onClick=${() => openPicker({ mode: "add", cid })} aria-label="Add friends to this group" title="Add friends"><${Icon} name="userPlus" size=${20}/></button>
+        ${group && html`<button class="icon-btn" onClick=${invite} aria-label=${topic ? `Invite people to ${topic.name}` : "Add friends to this group"} title=${topic ? "Invite people" : "Add friends"}><${Icon} name="userPlus" size=${20}/></button>
           <button class=${"icon-btn" + (members ? " on" : "")} onClick=${toggleMembers} aria-label="Members" aria-pressed=${String(members)} title="Members"><${Icon} name="friends" size=${20}/></button>`}
-        ${group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
+        ${topic ? html`<${ChatMenu} c=${c} t=${topic}/>` : group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
       </span>
     </header>
     <${CallStage} c=${c}/>
@@ -83,6 +86,24 @@ function GroupMenu({ c }) {
     <button role="menuitem" class="danger" onClick=${leave}><${Icon} name="logout" size=${18}/>Leave group</button>
   <//>
   ${renaming && html`<${RenameSheet} c=${c} onClose=${() => setRenaming(false)}/>`}`;
+}
+
+function ChatMenu({ c, t }) {
+  const s = useStore();
+  const [open, setOpen] = useState(false);
+  const owner = t.owner_id === s.user.id;
+  const pick = (fn) => () => { setOpen(false); fn(); };
+  const del = async () => {
+    if (await confirmAction({ title: `Delete ${convoTitle(c)}?`, text: "Every message in it is deleted for everyone. This can't be undone.", confirm: "Delete chat", danger: true })) {
+      run(async () => { await topics.deleteChat(c.id); go("#/t/" + t.id); });
+    }
+  };
+  return html`<${Menu} open=${open} setOpen=${setOpen} label="Chat options">
+    <button role="menuitem" onClick=${pick(() => openTopic({ mode: "invite", tid: t.id }))}><${Icon} name="userPlus" size=${18}/>Invite people</button>
+    ${owner && html`<button role="menuitem" onClick=${pick(() => openTopic({ mode: "rename", tid: t.id, cid: c.id }))}><${Icon} name="edit" size=${18}/>Rename chat</button>
+      <button role="menuitem" class="danger" onClick=${pick(del)}><${Icon} name="trash" size=${18}/>Delete chat</button>`}
+    <button role="menuitem" onClick=${pick(() => openTopic({ mode: "menu", tid: t.id }))}><${Icon} name="settings" size=${18}/>Topic options</button>
+  <//>`;
 }
 
 function RenameSheet({ c, onClose }) {
@@ -121,18 +142,25 @@ function Menu({ open, setOpen, label, children, icon = "more" }) {
 
 function Members({ c }) {
   const s = useStore();
-  const owner = c.owner_id === s.user.id;
+  const topic = c.topic_id && s.topics[c.topic_id];
+  const ownerId = topic ? topic.owner_id : c.owner_id, owner = ownerId === s.user.id;
+  const kick = async (u) => {
+    if (await confirmAction({ title: `Remove ${displayName(u)}?`, confirm: "Remove", danger: true,
+      text: topic ? `They'll leave ${topic.name} and all its chats.` : "They'll leave this group chat." })) {
+      run(() => (topic ? topics.kick(topic.id, u.id) : chats.kick(c.id, u.id)));
+    }
+  };
   const list = c.members.map((id) => s.users[id] || { id, username: "…" });
   return html`<h2 class="list-head">Members — ${list.length}</h2>
     <ul class="people members">${list.map((u) => html`<li class="person" key=${u.id}>
       <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
         <${Avatar} user=${u} size=${32} online=${isOnline(u.id)}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""}</b><small>${isOnline(u.id) ? "Online" : "@" + u.username}</small></span>
-        ${u.id === c.owner_id && html`<span class="crown" title="Group owner"><${Icon} name="crown" size=${16} label="Group owner"/></span>`}
+        ${u.id === ownerId && html`<span class="crown" title=${topic ? "Topic owner" : "Group owner"}><${Icon} name="crown" size=${16} label=${topic ? "Topic owner" : "Group owner"}/></span>`}
       </button>
-      ${owner && u.id !== s.user.id && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the group`} title="Remove from group"
-        onClick=${async () => { if (await confirmAction({ title: `Remove ${displayName(u)}?`, text: "They'll leave this group chat.", confirm: "Remove", danger: true })) run(() => chats.kick(c.id, u.id)); }}><${Icon} name="userMinus" size=${16}/></button>`}
+      ${owner && u.id !== s.user.id && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the ${topic ? "topic" : "group"}`} title=${topic ? "Remove from topic" : "Remove from group"}
+        onClick=${() => kick(u)}><${Icon} name="userMinus" size=${16}/></button>`}
     </li>`)}</ul>
-    <button class="btn btn-ghost btn-block" onClick=${() => openPicker({ mode: "add", cid: c.id })}><${Icon} name="userPlus" size=${18}/>Add friends</button>`;
+    <button class="btn btn-ghost btn-block" onClick=${() => (topic ? openTopic({ mode: "invite", tid: topic.id }) : openPicker({ mode: "add", cid: c.id }))}><${Icon} name="userPlus" size=${18}/>${topic ? "Invite people" : "Add friends"}</button>`;
 }
 
 // ---------- Messages ----------
@@ -203,7 +231,8 @@ function ChatStart({ c, title }) {
   return html`<div class="chat-start">
     <${ConvoIcon} c=${c} size=${72}/>
     <h2>${title}</h2>
-    <p>${c.kind === "group" ? html`Welcome to the beginning of the <b>${title}</b> group.`
+    <p>${c.kind === "channel" ? html`This is the start of <b>${title}</b> in ${s.topics[c.topic_id]?.name || "this topic"}.`
+      : c.kind === "group" ? html`Welcome to the beginning of the <b>${title}</b> group.`
       : html`This is the beginning of your direct message history with <b>${displayName(s.users[other])}</b>.`}</p>
   </div>`;
 }
@@ -407,7 +436,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       <button class="icon-btn" onClick=${() => picker.current.click()} aria-label="Attach pictures or videos" title="Attach pictures or videos"><${Icon} name="attach" size=${20}/></button>
       <input ref=${picker} type="file" accept="image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden
         onChange=${(e) => { addFiles([...e.target.files]); e.target.value = ""; }}/>
-      <textarea id="composer" ref=${ta} rows="1" value=${text} placeholder=${`Message ${c.kind === "group" ? title : "@" + (s.users[dmOther(c)]?.username || title)}`}
+      <textarea id="composer" ref=${ta} rows="1" value=${text} placeholder=${`Message ${c.kind === "dm" ? "@" + (s.users[dmOther(c)]?.username || title) : title}`}
         aria-label=${`Message ${title}`} maxLength="4000"
         onInput=${(e) => { setText(e.target.value); grow(e.target); if (e.target.value) sendTyping(c.id); }}
         onKeyDown=${onKey}

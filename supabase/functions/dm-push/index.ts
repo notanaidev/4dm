@@ -23,9 +23,11 @@ async function blockedWith(who: string) {
   return new Set((data || []).map((b) => (b.blocker_id === who ? b.blocked_id : b.blocker_id)));
 }
 async function convo(cid: string) {
-  const { data: c } = await db.from("dm_conversations").select("id, kind, name").eq("id", cid).single();
+  const { data: c } = await db.from("dm_conversations").select("id, kind, name, topic_id").eq("id", cid).single();
   const { data: m } = await db.from("dm_members").select("user_id").eq("conversation_id", cid);
-  return { ...c, members: (m || []).map((x) => x.user_id as string) };
+  // A topic chat is titled "Topic · #chat".
+  const { data: t } = c?.topic_id ? await db.from("dm_topics").select("name").eq("id", c.topic_id).maybeSingle() : { data: null };
+  return { ...c, title: c?.kind === "channel" ? `${t?.name || "Topic"} · #${c.name}` : c?.name, members: (m || []).map((x) => x.user_id as string) };
 }
 
 async function build(event: string, id: string): Promise<{ to: string[]; note: Note } | null> {
@@ -37,8 +39,8 @@ async function build(event: string, id: string): Promise<{ to: string[]; note: N
     return {
       to: c.members.filter((u) => u !== m.author_id && !blocked.has(u)),
       note: {
-        title: c.kind === "group" ? c.name || "Group chat" : name(a),
-        body: c.kind === "group" ? `${name(a)}: ${what}` : what,
+        title: c.kind === "dm" ? name(a) : c.title || "Group chat",
+        body: c.kind === "dm" ? what : `${name(a)}: ${what}`,
         tag: "c:" + c.id, url: "/#/c/" + c.id, kind: "message", ttl: 86400, urgency: "normal",
       },
     };
@@ -47,6 +49,7 @@ async function build(event: string, id: string): Promise<{ to: string[]; note: N
     const { data: k } = await db.from("dm_calls").select("id, conversation_id, started_by, video").eq("id", id).maybeSingle();
     if (!k || !k.started_by) return null;
     const [c, a, blocked] = await Promise.all([convo(k.conversation_id), profile(k.started_by), blockedWith(k.started_by)]);
+    if (c.kind === "channel") return null; // topic calls are drop-in: they don't ring anyone
     let to = c.members.filter((u) => u !== k.started_by && !blocked.has(u));
     if (event === "missed") {
       const { data: joined } = await db.from("dm_call_members").select("user_id").eq("call_id", id);

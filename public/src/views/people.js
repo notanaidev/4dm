@@ -111,7 +111,8 @@ function Switcher() {
   const [q, setQ] = useState("");
   const close = () => switcherSig.set(false);
   const ql = q.trim().toLowerCase();
-  const convos = convoList().filter((c) => !ql || convoTitle(c, s.users, s.user.id).toLowerCase().includes(ql)).slice(0, 8);
+  const all = Object.values(s.convos).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+  const convos = all.filter((c) => !ql || (convoTitle(c, s.users, s.user.id) + " " + (s.topics[c.topic_id]?.name || "")).toLowerCase().includes(ql)).slice(0, 8);
   const dmWith = new Set(convoList().filter((c) => c.kind === "dm").map((c) => c.members.find((id) => id !== s.user.id)));
   const people = ql ? Object.entries(s.rel).filter(([id, r]) => r.state === "friend" && !dmWith.has(id) && s.users[id] && matches(s.users[id], q)).map(([id]) => s.users[id]).slice(0, 5) : [];
   const first = useRef();
@@ -121,7 +122,7 @@ function Switcher() {
       onInput=${(e) => setQ(e.target.value)} onKeyDown=${(e) => { if (e.key === "Enter") first.current?.click(); }}/>
     <ul class="pick-list">
       ${convos.map((c, i) => html`<li key=${c.id}><button class="pick" ref=${i === 0 ? first : undefined} onClick=${() => open(() => go("#/c/" + c.id))}>
-        <${ConvoIcon} c=${c} size=${32}/><span class="pick-main"><b>${convoTitle(c, s.users, s.user.id)}</b><small>${c.kind === "group" ? `Group · ${c.members.length} members` : "Direct message"}</small></span></button></li>`)}
+        <${ConvoIcon} c=${c} size=${32}/><span class="pick-main"><b>${convoTitle(c, s.users, s.user.id)}</b><small>${c.kind === "channel" ? `Chat in ${s.topics[c.topic_id]?.name || "a topic"}` : c.kind === "group" ? `Group · ${c.members.length} members` : "Direct message"}</small></span></button></li>`)}
       ${people.map((u, i) => html`<li key=${u.id}><button class="pick" ref=${!convos.length && i === 0 ? first : undefined} onClick=${() => open(() => messageUser(u.id))}>
         <${Avatar} user=${u} size=${32}/><span class="pick-main"><b>${displayName(u)}</b><small>Start a chat · @${u.username}</small></span></button></li>`)}
     </ul>

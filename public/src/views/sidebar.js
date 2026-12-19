@@ -1,4 +1,5 @@
-// The left column (the home screen on phones): find a chat, Friends, your DMs and groups, and you.
+// The left columns (the home screen on phones): the topic rail, then either your DMs and groups
+// or the chats of the topic you're in, and you at the bottom.
 import { html, useState } from "../vendor/preact-htm.js";
 import { enablePush } from "../push.js";
 import { useStore, convoList, dmOther, isOnline } from "../store.js";
@@ -8,11 +9,13 @@ import { Icon } from "../ui/icons.js";
 import { Logo } from "./auth.js";
 import { convoTitle, lastLine, displayName } from "../lib/format.js";
 import { openPicker, openSwitcher } from "./people.js";
+import { Rail, TopicSide, TopicBadge } from "./topics.js";
 
 /** A DM shows the other person; a group shows its first two members overlapped. */
 export function ConvoIcon({ c, size = 36 }) {
   const s = useStore();
   if (c.kind === "dm") return html`<${Avatar} user=${s.users[dmOther(c)]} size=${size} online=${isOnline(dmOther(c))}/>`;
+  if (c.kind === "channel") return html`<${TopicBadge} t=${s.topics[c.topic_id]} size=${size}/>`;
   const [a, b] = c.members.filter((id) => id !== s.user.id);
   return html`<span class="group-icon" style=${`--s:${size}px`} aria-hidden="true">
     ${b ? html`<${Avatar} user=${s.users[a]} size=${Math.round(size * 0.7)}/><${Avatar} user=${s.users[b]} size=${Math.round(size * 0.7)}/>`
@@ -20,11 +23,28 @@ export function ConvoIcon({ c, size = 36 }) {
   </span>`;
 }
 
-export function Sidebar({ active }) {
+/** `topic`: show that topic's chats instead of your DMs and groups. */
+export function Sidebar({ active, topic }) {
+  const s = useStore();
+  const t = topic && s.topics[topic];
+  return html`<div class="side-wrap"><${Rail} topic=${t ? t.id : null}/>
+    <nav class="sidebar" aria-label=${t ? `${t.name} chats` : "Chats"}>
+      ${t ? html`<${TopicSide} t=${t} active=${active}/>` : html`<${HomeSide} active=${active}/>`}
+      <${PushTip}/>
+      <div class="me-bar">
+        <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
+          <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>@${s.me.username}</small></span>
+        </button>
+        <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20}/></a>
+      </div>
+    </nav></div>`;
+}
+
+function HomeSide({ active }) {
   const s = useStore();
   const list = convoList();
   const incoming = Object.values(s.rel).filter((r) => r.state === "incoming").length;
-  return html`<nav class="sidebar" aria-label="Chats">
+  return html`
     <div class="side-top">
       <h1 class="side-title"><${Logo}/><span class="sr-only"> chats</span></h1>
       <button class="find" onClick=${openSwitcher}><${Icon} name="search" size=${16}/>Find or start a chat</button>
@@ -47,15 +67,7 @@ export function Sidebar({ active }) {
         </a></li>`;
       })}</ul>`
       : html`<div class="side-empty"><p>No chats yet.</p><button class="btn btn-ghost sm" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${16}/>Add a friend</button></div>`}
-    </div>
-    <${PushTip}/>
-    <div class="me-bar">
-      <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
-        <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>@${s.me.username}</small></span>
-      </button>
-      <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20}/></a>
-    </div>
-  </nav>`;
+    </div>`;
 }
 
 /** A one-time nudge to turn on notifications on this device. */

@@ -10,6 +10,7 @@ import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/
 import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
+import { Mood } from "./status.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
 import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
@@ -48,7 +49,7 @@ export function ChatPage({ cid }) {
     <header class="page-head chat-head">
       <button class="icon-btn phone-only" onClick=${() => go(topic ? "#/t/" + topic.id : "#/")} aria-label=${topic ? `Back to ${topic.name}` : "Back to chats"}><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
-        <${ConvoIcon} c=${c} size=${28}/><h1>${title}</h1>
+        <${ConvoIcon} c=${c} size=${28}/><span class="chat-title-text"><h1>${title}</h1>${other && !blocked && html`<small><${Mood} id=${other} full/></small>`}</span>
       </button>
       <span class="head-end">
         <${CallButtons} c=${c}/>
@@ -154,7 +155,7 @@ function Members({ c }) {
   return html`<h2 class="list-head">Members — ${list.length}</h2>
     <ul class="people members">${list.map((u) => html`<li class="person" key=${u.id}>
       <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
-        <${Avatar} user=${u} size=${32} online=${isOnline(u.id)}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""}</b><small>${isOnline(u.id) ? "Online" : "@" + u.username}</small></span>
+        <${Avatar} user=${u} size=${32} online=${isOnline(u.id)}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""} <${Mood} id=${u.id}/></b><small>${isOnline(u.id) ? "Online" : "@" + u.username}</small></span>
         ${u.id === ownerId && html`<span class="crown" title=${topic ? "Topic owner" : "Group owner"}><${Icon} name="crown" size=${16} label=${topic ? "Topic owner" : "Group owner"}/></span>`}
       </button>
       ${owner && u.id !== s.user.id && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the ${topic ? "topic" : "group"}`} title=${topic ? "Remove from topic" : "Remove from group"}

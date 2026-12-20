@@ -3,7 +3,7 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useStore, dmOther, S } from "../store.js";
 import { go } from "../router.js";
-import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare } from "../call.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { convoTitle, displayName } from "../lib/format.js";
@@ -103,6 +103,7 @@ function Controls({ call, small }) {
     ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>
       <${Icon} name=${call.cam ? "video" : "videoOff"} size=${sz} fill=${!call.cam}/></button>
     ${call.cam && !call.screen && html`<button class="round" onClick=${flipCam} aria-label="Switch camera" title="Switch camera"><${Icon} name="flip" size=${sz}/></button>`}
+    ${call.upright && html`<button class="round" onClick=${turnShare} aria-label="Turn your shared screen a quarter turn" title="Turn shared screen"><${Icon} name="refresh" size=${sz}/></button>`}
     ${canShare() && html`<button class=${"round" + (call.screen ? " on" : "")} onClick=${toggleShare} aria-pressed=${String(!!call.screen)}
       aria-label=${call.screen ? "Stop sharing your screen" : "Share your screen"} title=${call.screen ? "Stop sharing" : "Share screen"}><${Icon} name="screen" size=${sz} fill=${!!call.screen}/></button>`}`}
     <button class="round hang" onClick=${() => hangUp()} aria-label="Leave call" title="Leave call"><${Icon} name="hangup" size=${sz}/></button>

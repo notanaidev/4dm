@@ -16,13 +16,17 @@ Live: https://4dm.pages.dev
   attachments, voice messages, link previews, typing indicators, unread counts
   with a "New" line, "Seen" in DMs, live delivery.
 - **Calls:** voice and video calls in DMs and group chats, up to 4 people in a
-  call. Mute, camera on/off, switch camera, screen sharing (computers), ringing
+  call. Mute, camera on/off, switch camera, screen sharing (computers and iPad; iPad's sideways capture is turned upright, with a
+  Turn button if it's still wrong), ringing
   screen, "call in progress" bar to join, and a small call panel while you look
   at other chats.
 - **Phone notifications:** new messages, incoming and missed calls, friend
   requests. Turned on per device in Settings. On iPhone and iPad they only work
   after adding 4dm to the Home Screen (iOS 16.4 or later).
 - **Topics:** Discord-style spaces with several chats each (see below).
+- **Statuses:** say how you feel ("🍔 Hungry", "😴 Sleepy", or your own words) for an
+  hour, 4 hours, today or this week. Only friends and people you share a chat with see it.
+  Schema and rules: `supabase/status.sql`.
 - **Online dots and sounds:** see who has 4dm open; soft sounds for messages and
   calls, switched off per device in Settings.
 - **Privacy:** choose whether anyone or only friends can DM you, whether people

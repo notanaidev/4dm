@@ -1,12 +1,13 @@
 // Dialogs about people: someone's profile, picking friends (new DM, new group, add to group),
 // and the quick switcher ("Find or start a chat").
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { useStore, friends, chats, convoList, isOnline } from "../store.js";
+import { useStore, friends, chats, convoList, isOnline, statusOf } from "../store.js";
 import { go } from "../router.js";
 import { Sheet, Avatar, signal, toast, confirmAction, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { displayName, convoTitle } from "../lib/format.js";
 import { ConvoIcon } from "./sidebar.js";
+import { Mood, openStatus } from "./status.js";
 
 const profileSig = signal(null), pickerSig = signal(null), switcherSig = signal(false);
 export const openProfile = (id) => id && profileSig.set(id);
@@ -35,6 +36,8 @@ export function ProfileHost() {
     <div class="profile">
       <${Avatar} user=${u} size=${88} online=${isOnline(id)}/>
       <h3>${displayName(u)}</h3><p class="handle">@${u?.username}${isOnline(id) ? " · Online" : ""}</p>
+      ${!blocked && html`<p class="profile-mood"><${Mood} id=${id} full/></p>`}
+      ${me && html`<button class="btn btn-ghost sm" onClick=${() => { close(); openStatus(); }}>${statusOf(id) ? "Change status" : "Set a status"}</button>`}
       ${u?.bio && html`<p class="bio">${u.bio}</p>`}
       ${rel?.state === "friend" && html`<p class="since"><${Icon} name="check" size=${14}/>Friends</p>`}
     </div>

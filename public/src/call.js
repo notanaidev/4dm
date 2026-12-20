@@ -123,7 +123,7 @@ export function hangUp(why) {
   clearInterval(pingTimer); clearTimeout(aloneTimer);
   Object.values(c.peers).forEach((p) => p.pc.close());
   c.local.getTracks().forEach((t) => t.stop());
-  c.screen?.stop();
+  c.screen?.stop(); c.upright?.stop();
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
@@ -196,8 +196,10 @@ export async function toggleShare() {
   if (S.call !== c || !t) return stream.getTracks().forEach((x) => x.stop());
   t.contentHint = "detail"; // keep text sharp rather than motion smooth
   t.onended = () => { if (S.call === c && c.screen === t) stopShare(c); }; // the browser's own "Stop sharing" button
-  c.screen = t; c.screenStream = new MediaStream([t]);
-  await setVideo(t);
+  c.screen = t;
+  c.upright = isIPad() ? upright(t) : null;
+  c.screenStream = new MediaStream([c.upright?.out || t]);
+  await setVideo(outVideo(c));
   sendState(); notify();
 }
 // Phone browsers either lack screen sharing or fail at it, so the button is for computers only.
@@ -211,19 +213,52 @@ async function getScreen() {
 }
 async function stopShare(c) {
   const t = c.screen;
-  c.screen = null; c.screenStream = null;
+  c.upright?.stop();
+  c.screen = null; c.screenStream = null; c.upright = null;
   t?.stop();
   await setVideo(outVideo(c));
   sendState(); notify();
 }
 
 // What goes out in the video slot: your screen while sharing, otherwise your camera if it's on.
-const outVideo = (c) => c.screen || (c.cam && c.local.getVideoTracks()[0]) || null;
+const outVideo = (c) => c.upright?.out || c.screen || (c.cam && c.local.getVideoTracks()[0]) || null;
+
+// iPad Safari reports itself as a Mac; touch gives it away.
+const isIPad = () => navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent);
+let turnExtra = 0;
+try { turnExtra = Number(localStorage.getItem("4dm:screenTurn")) || 0; } catch {}
+/** The sharer's fix when the picture is still the wrong way up: a quarter turn each press, remembered. */
+export function turnShare() {
+  turnExtra = (turnExtra + 90) % 360;
+  try { localStorage.setItem("4dm:screenTurn", String(turnExtra)); } catch {}
+}
+// iPad screen capture arrives in the iPad's own portrait layout even when it's held sideways, so the picture
+// comes out turned 90°. Redraw it onto a canvas the way up the screen is, and share that instead.
+// shortcut: guesses the turn from screen.orientation.angle; turnShare() covers iPads where the guess is wrong.
+function upright(t) {
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([t]); v.play().catch(() => {});
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  const out = cv.captureStream(15).getVideoTracks()[0];
+  out.contentHint = "detail";
+  const draw = () => {
+    const w = v.videoWidth, h = v.videoHeight;
+    if (!w || !h) return;
+    const turned = (innerWidth > innerHeight) !== (w > h); // picture and screen disagree on which side is long
+    const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
+    const rot = ((turned ? 360 - angle : 0) + turnExtra) % 360;
+    const side = rot % 180 !== 0, W = side ? h : w, H = side ? w : h;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    g.setTransform(1, 0, 0, 1, W / 2, H / 2); g.rotate(rot * Math.PI / 180); g.drawImage(v, -w / 2, -h / 2);
+  };
+  const timer = setInterval(draw, 66);
+  return { out, stop() { clearInterval(timer); out.stop(); v.srcObject = null; } };
+}
 // Every connection keeps a video slot from the start, so turning the camera on or off never renegotiates.
 async function setVideo(track) {
   await setTrack("video", track);
   // A shared screen needs more bits for text to stay readable.
-  for (const p of Object.values(S.call?.peers || {})) { const s = sender(p.pc, "video"); if (s) capBitrate(s, track && track === S.call.screen ? 1_500_000 : 500_000); }
+  for (const p of Object.values(S.call?.peers || {})) { const s = sender(p.pc, "video"); if (s) capBitrate(s, track && S.call.screen && track === outVideo(S.call) ? 1_500_000 : 500_000); }
 }
 async function setTrack(kind, track) {
   await Promise.all(Object.values(S.call.peers).map((p) => sender(p.pc, kind)?.replaceTrack(track).catch(() => {})));

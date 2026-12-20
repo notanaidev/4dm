@@ -32,6 +32,7 @@ const blank = () => ({
   here: {}, // ids of people with 4dm open right now (who chose to show it)
   reads: {}, // conversation id -> { user id: when they last read it }
   previews: {}, // link -> { title, description, site, image } | null, or "loading"
+  statuses: {}, // user id -> { emoji, label, expires_at }: how they feel right now
 });
 export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
 export const recovery = signal(false); // opened a password reset link
@@ -219,13 +220,15 @@ export const friends = {
 // ---------- Conversations ----------
 async function loadInbox() {
   // shortcut: loads every member row of every chat you're in; fine for small topics, page it if topics get big.
-  const [inbox, mem, topics, tmem] = await Promise.all([
+  const [inbox, mem, topics, tmem, st] = await Promise.all([
     sb.rpc("dm_inbox"),
     sb.from("dm_members").select("id,conversation_id,user_id,joined_at,last_read_at").order("joined_at"),
     sb.from("dm_topics").select("id,name,icon,owner_id,invite_code,created_at"),
     sb.from("dm_topic_members").select("id,topic_id,user_id,joined_at").order("joined_at"),
+    sb.from("dm_status").select("user_id,emoji,label,expires_at").gt("expires_at", new Date().toISOString()),
   ]);
-  for (const r of [inbox, mem, topics, tmem]) if (r.error) throw r.error;
+  for (const r of [inbox, mem, topics, tmem, st]) if (r.error) throw r.error;
+  S.statuses = Object.fromEntries(st.data.map((r) => [r.user_id, r]));
   S.topics = Object.fromEntries(topics.data.map((t) => [t.id, { ...t, members: [], joined: null }]));
   S.tmembers = {};
   for (const m of tmem.data) {
@@ -521,6 +524,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_calls" }, onCall)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topics" }, onTopic)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_members" }, onTopicMember)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_status" }, ({ new: n }) => { if (n?.user_id) { S.statuses[n.user_id] = n; notify(); } })
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
         S.live = "live";
@@ -689,6 +693,25 @@ function leaveOnline() {
   onlineChan = null; S.here = {};
 }
 export const isOnline = (id) => !!id && id !== S.user?.id && !!S.here[id] && !S.blocked[id];
+
+// ---------- Statuses ----------
+/** How someone feels right now, or null once it has run out. */
+export function statusOf(id) {
+  const st = id && S.statuses[id];
+  return st && Date.parse(st.expires_at) > Date.now() && !S.blocked[id] ? st : null;
+}
+export async function setStatus(emoji, label, hours) {
+  const row = { user_id: S.user.id, emoji, label: label.trim(), expires_at: new Date(Date.now() + hours * 3600e3).toISOString(), updated_at: new Date().toISOString() };
+  const { data, error } = await sb.from("dm_status").upsert(row).select("user_id,emoji,label,expires_at").single();
+  if (error) throw error;
+  S.statuses[S.user.id] = data; notify();
+}
+export async function clearStatus() {
+  if (!S.statuses[S.user.id]) return;
+  const { error } = await sb.from("dm_status").update({ expires_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("user_id", S.user.id);
+  if (error) throw error;
+  delete S.statuses[S.user.id]; notify();
+}
 
 // ---------- Link previews ----------
 /** The preview for a link, fetched once through the dm-preview function (which keeps it a week). */

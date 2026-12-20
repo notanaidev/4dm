@@ -112,7 +112,7 @@ export function Toggle({ checked, onChange, label, desc, id }) {
 export function Segmented({ value, options, onChange, label }) {
   const pick = (i) => onChange(options[(i + options.length) % options.length].value);
   return html`<div class="segmented" role="radiogroup" aria-label=${label}>
-    ${options.map((o, i) => html`<button role="radio" aria-checked=${String(o.value === value)} tabindex=${o.value === value ? 0 : -1}
+    ${options.map((o, i) => html`<button type="button" role="radio" aria-checked=${String(o.value === value)} tabindex=${o.value === value ? 0 : -1}
       onClick=${() => onChange(o.value)}
       onKeyDown=${(e) => { if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); pick(i + 1); } if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); pick(i - 1); } }}>${o.label}</button>`)}
   </div>`;

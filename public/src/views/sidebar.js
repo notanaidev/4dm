@@ -2,7 +2,7 @@
 // or the chats of the topic you're in, and you at the bottom.
 import { html, useState } from "../vendor/preact-htm.js";
 import { enablePush } from "../push.js";
-import { useStore, convoList, dmOther, isOnline } from "../store.js";
+import { useStore, convoList, dmOther, isOnline, statusOf } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -10,6 +10,7 @@ import { Logo } from "./auth.js";
 import { convoTitle, lastLine, displayName } from "../lib/format.js";
 import { openPicker, openSwitcher } from "./people.js";
 import { Rail, TopicSide, TopicBadge } from "./topics.js";
+import { Mood, openStatus } from "./status.js";
 
 /** A DM shows the other person; a group shows its first two members overlapped. */
 export function ConvoIcon({ c, size = 36 }) {
@@ -33,8 +34,10 @@ export function Sidebar({ active, topic }) {
       <${PushTip}/>
       <div class="me-bar">
         <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
-          <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>@${s.me.username}</small></span>
+          <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>${statusOf(s.me.id) ? html`<${Mood} id=${s.me.id} full/>` : "@" + s.me.username}</small></span>
         </button>
+        <button class=${"icon-btn mood-btn" + (statusOf(s.me.id) ? " on" : "")} onClick=${openStatus} aria-label="Set your status" title="Set your status">
+          ${statusOf(s.me.id) ? html`<span aria-hidden="true">${statusOf(s.me.id).emoji}</span>` : html`<${Icon} name="smile" size=${20}/>`}</button>
         <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20} fill=${active === "settings"}/></a>
       </div>
     </nav></div>`;
@@ -61,7 +64,7 @@ function HomeSide({ active }) {
         return html`<li key=${c.id}><a href=${"#/c/" + c.id} class=${"convo" + (active === c.id ? " on" : "") + (c.unread ? " unread" : "")}
             aria-current=${active === c.id ? "page" : undefined}>
           <${ConvoIcon} c=${c}/>
-          <span class="convo-main"><b>${title}${c.kind === "dm" && isOnline(dmOther(c)) ? html`<span class="sr-only">, online</span>` : ""}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
+          <span class="convo-main"><b>${title}${c.kind === "dm" && !blocked && html` <${Mood} id=${other}/>`}${c.kind === "dm" && isOnline(dmOther(c)) ? html`<span class="sr-only">, online</span>` : ""}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
           ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`;

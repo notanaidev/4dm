@@ -570,3 +570,24 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Statuses: how you feel right now */
+.mood-emoji { font-weight: 400; margin-left: 2px; }
+.me .mood, .me .mood span { display: inline; }
+.mood-btn { font-size: 18px; }
+.chat-title-text { display: grid; min-width: 0; text-align: left; }
+.chat-title-text small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.profile-mood:empty { display: none; }
+.profile-mood { color: #c4c7ce; font-size: 15px; }
+.status-form { display: grid; gap: 14px; }
+.feel-pick { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.feel-pick label { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--raise); cursor: pointer; font-size: 14px; font-weight: 600; border: 2px solid transparent; }
+.feel-pick label:hover { background: var(--ink-3); }
+.feel-pick label.on { border-color: var(--sun); }
+.feel-pick label:focus-within { outline: 2px solid var(--sun); outline-offset: 2px; }
+.feel-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.feel-pick span { font-size: 20px; }
+.status-own { display: flex; align-items: center; gap: 10px; font-size: 22px; }
+.status-own .input { flex: 1; }
+.status-lasts-l { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: -6px; }
+.status-btns { display: flex; justify-content: flex-end; gap: 8px; }

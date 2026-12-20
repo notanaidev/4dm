@@ -1,17 +1,22 @@
-// 4dm and 4leaf: opening 4dm from 4leaf already signed in, and the way back.
+// 4dm and 4leaf. 4dm lives inside 4leaf at 4leaf.pages.dev/dm/ (4leaf's dm function serves it from 4dm.pages.dev),
+// sharing 4leaf's sign-in. 4leaf puts the page you came from in sessionStorage ("4dm:back") for the way back.
+// The old address, 4dm.pages.dev, hands this device's chat keys over to your devices there, then sends you on.
 //
+// Older 4leaf versions linked to 4dm.pages.dev with a one-time sign-in code:
 // 4leaf asks the dm-handoff function for a one-time code (it proves who you are with your 4leaf session), then opens
 // 4dm at #/handoff/<code>?u=<your id>&to=<4dm route>&r=<4leaf route>. 4dm swaps the code for a sign-in once: the code
 // works one time, for one minute, and never reaches a server in the address (it's after the #).
 import { sb, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 
 export const LEAF = "https://4leaf.pages.dev";
+export const HOME = LEAF + "/dm/"; // where 4dm lives now
+export const OLD_ADDRESS = location.hostname === "4dm.pages.dev";
 const BACK = "4dm:back";
 
 /** Where "Back to 4leaf" goes: the 4leaf page you came from, or 4leaf's home. */
 export function leafURL() {
   try {
-    const r = sessionStorage.getItem(BACK);
+    const r = safeRoute(sessionStorage.getItem(BACK));
     if (r) return LEAF + "/" + r;
   } catch {}
   return LEAF + "/";

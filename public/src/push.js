@@ -14,7 +14,7 @@ const installed = matchMedia("(display-mode: standalone)").matches || navigator.
 
 let reg = null;
 // Registered everywhere it can be (it's also what makes 4dm start instantly), not just where notifications work.
-const ready = "serviceWorker" in navigator ? navigator.serviceWorker.register("/sw.js").then((r) => (reg = r)).catch(() => null) : Promise.resolve(null);
+const ready = "serviceWorker" in navigator ? navigator.serviceWorker.register("sw.js").then((r) => (reg = r)).catch(() => null) : Promise.resolve(null);
 S.push = "checking";
 
 /** "on" | "off" | "denied" | "install" (iPhone: add to Home Screen first) | "unsupported" | "checking" */

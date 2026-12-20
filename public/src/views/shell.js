@@ -19,6 +19,8 @@ import { convoTitle } from "../lib/format.js";
 import { IncomingCall, CallDock } from "./call.js";
 import { ringFor } from "../call.js";
 import { clearNotes, updateReady } from "../push.js";
+import { OLD_ADDRESS, HOME } from "../leaf.js";
+import { deviceReady, fill } from "../secure.js";
 
 export function App() {
   const s = useStore();
@@ -52,12 +54,35 @@ export function App() {
       <${Logo} big/><p class="splash-msg" role="alert">${s.error}</p>
       <div class="row-btns"><button class="btn btn-sun" onClick=${retry}>Try again</button>
       ${s.user && html`<button class="btn btn-ghost" onClick=${() => auth.signOut()}>Sign out</button>`}</div></main>`;
+  else if (OLD_ADDRESS) screen = html`<${Moved}/>`;
   else if (s.status === "signedOut") screen = html`<${AuthScreen}/>`;
   else if (s.status === "needsProfile") screen = html`<${SetupScreen}/>`;
   // The app lock covers the app instead of replacing it, so a call keeps going underneath.
   else screen = html`<div id="app-body" class="app-body"><${Layout} route=${route}/></div><${LockScreen}/>`;
 
   return html`${screen}<${ResetPassword}/><${ConfirmHost}/><${Toasts}/>`;
+}
+
+/** 4dm.pages.dev, the old address: hand this device's chat keys to your other devices (including 4dm inside 4leaf),
+ *  then go to 4dm's new home. */
+function Moved() {
+  const s = useStore();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (s.status === "signedOut" || s.status === "needsProfile") return location.replace(HOME);
+    const t = setTimeout(() => location.replace(HOME), 15000); // no device here (or it can't load): go anyway
+    return () => clearTimeout(t);
+  }, [s.status]);
+  useEffect(() => { // this device's keys are loaded: hand them over, then go
+    if (!s.device) return;
+    (async () => { await deviceReady(); await fill().catch(() => {}); setDone(true); setTimeout(() => location.replace(HOME), 1500); })();
+  }, [s.device?.id]);
+  return html`<main class="splash moved">
+    <span class="lock-seal" aria-hidden="true"><${Icon} name="seal" size=${72}/></span>
+    <h1>4dm lives inside 4leaf now</h1>
+    <p class="splash-msg" role="status">${done ? "Your messages' keys are handed over. Taking you there…" : "Handing your messages' keys over to your new 4dm. One moment…"}</p>
+    <a class="btn btn-sun" href=${HOME}>Open 4dm in 4leaf</a>
+  </main>`;
 }
 
 function useMedia(q) {
@@ -84,7 +109,8 @@ function Layout({ route }) {
   // "#/u/<id>": the DM with that person (4leaf's DM buttons open this).
   useEffect(() => {
     if (name !== "u" || !route.param) return;
-    chats.openDM(route.param).then((cid) => location.replace("#/c/" + cid), (e) => { location.replace("#/"); toast(e.message, "error"); });
+    chats.openDM(route.param).then((cid) => { if (!cid) throw new Error("Couldn't open that chat."); location.replace("#/c/" + cid); })
+      .catch((e) => { location.replace("#/"); toast(e.message, "error"); });
   }, [name, route.param]);
   // Opened from a call notification: "#/c/<chat>?call=<call>"
   useEffect(() => { if (route.query.call) ringFor(route.query.call); }, [route.query.call, !!s.calls[chat]]);

@@ -6,12 +6,14 @@
 // "generation". 4dm opens from the newest complete generation, and every file of one page load comes from the same
 // one, so old and new files never mix. Each time 4dm opens, the files are checked in the background; if any changed,
 // a new generation is saved and the page is told ("A new version of 4dm is ready"). Anything else uses the network.
-const GEN = "4dm-app-", DONE = "/__complete";
+// 4dm can live at / (4dm.pages.dev) or /dm/ (inside 4leaf): every path here is under the worker's own folder.
+const BASE = new URL(self.registration.scope).pathname;
+const GEN = "4dm-app-", DONE = BASE + "__complete";
 const CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js";
-const APP = /^\/($|index\.html$|src\/|styles\/|fonts\/|theme\.js$|icon|apple-touch-icon|manifest\.webmanifest$)/;
+const APP = /^($|index\.html$|src\/|styles\/|fonts\/|theme\.js$|icon|apple-touch-icon|manifest\.webmanifest$)/; // relative to BASE
 const byClient = new Map(); // page -> the generation it was opened from
-const filesIn = (html) => ["/", ...new Set([...html.matchAll(/(?:href|src)="([^"#?]+)"/g)].map((m) => m[1])
-  .map((u) => (u === CDN ? u : u.startsWith("http") ? null : "/" + u.replace(/^\//, ""))).filter((u) => u && (u === CDN || APP.test(u))))];
+const filesIn = (html) => [BASE, ...new Set([...html.matchAll(/(?:href|src)="([^"#?]+)"/g)].map((m) => m[1])
+  .map((u) => (u === CDN ? u : /^(https?:|\/)/.test(u) ? null : APP.test(u) ? BASE + u : null)).filter(Boolean))];
 
 async function newest() {
   for (const name of (await caches.keys()).filter((k) => k.startsWith(GEN)).sort().reverse())
@@ -28,7 +30,7 @@ function check() {
       if (!r.ok) throw new Error(u + " " + r.status);
       return { u, body: await r.arrayBuffer(), headers: [...r.headers].filter(([k]) => /^content-type$/i.test(k)) };
     };
-    const page = await get("/", { cache: "no-store" });
+    const page = await get(BASE, { cache: "no-store" });
     const files = filesIn(new TextDecoder().decode(page.body));
     const got = [page, ...await Promise.all(files.slice(1).map((u) => get(u, { cache: "no-cache", mode: u === CDN ? "cors" : "same-origin" })))];
     const current = await newest();
@@ -51,14 +53,15 @@ self.addEventListener("fetch", (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== "GET") return;
   const nav = req.mode === "navigate";
-  const mine = url.href === CDN || (url.origin === location.origin && !url.search && APP.test(url.pathname));
-  if (!mine || (nav && !/^\/(index\.html)?$/.test(url.pathname))) return;
+  const rel = url.origin === location.origin && url.pathname.startsWith(BASE) ? url.pathname.slice(BASE.length) : null;
+  const mine = url.href === CDN || (rel !== null && !url.search && APP.test(rel));
+  if (!mine || (nav && rel !== "" && rel !== "index.html")) return;
   e.respondWith((async () => {
     let name = nav ? null : byClient.get(e.clientId);
     if (!name) name = await newest();
     if (nav) { if (name && e.resultingClientId) byClient.set(e.resultingClientId, name); e.waitUntil(check()); }
     // (caches.match with cacheName doesn't recreate a generation that was just replaced, the way caches.open would)
-    const hit = name && (await caches.match(nav ? "/" : url.href === CDN ? CDN : url.pathname, { cacheName: name }));
+    const hit = name && (await caches.match(nav ? BASE : url.href === CDN ? CDN : url.pathname, { cacheName: name }));
     return hit || fetch(req);
   })());
 });
@@ -125,14 +128,14 @@ self.addEventListener("push", (e) => {
       } catch {} // couldn't decrypt here: "New message" stays
     }
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = wins.some((w) => w.visibilityState === "visible");
+    const open = wins.some((w) => w.visibilityState === "visible" && w.url.startsWith(self.registration.scope)); // 4dm on screen, not 4leaf
     const call = n.kind === "call";
     await self.registration.showNotification(n.title || "4dm", {
       body: n.body || "",
       tag: n.tag,
       renotify: true,
-      icon: "/icon-192.png",
-      badge: "/badge-96.png",
+      icon: BASE + "icon-192.png",
+      badge: BASE + "badge-96.png",
       timestamp: Date.now(),
       data: { url: n.url || "/", cid: (n.url || "").match(/#\/c\/([0-9a-f-]{36})/)?.[1] },
       requireInteraction: call,
@@ -151,8 +154,9 @@ self.addEventListener("notificationclick", (e) => {
   const url = e.notification.data?.url || "/";
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const win = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    // Only 4dm's own windows: inside 4leaf the rest of the site is 4leaf.
+    const win = wins.find((w) => w.url.startsWith(self.registration.scope));
     if (win) { await win.focus(); win.postMessage({ open: url }); }
-    else await self.clients.openWindow(url);
+    else await self.clients.openWindow(new URL(url.replace(/^\//, ""), self.registration.scope).href); // "/#/c/…" -> ".../dm/#/c/…"
   })());
 });

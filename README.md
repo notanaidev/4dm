@@ -23,14 +23,20 @@ Phones show the message text: 4dm keeps the chat keys it has opened and checked 
 can't read the device's own key inside a service worker), and the service worker decrypts the push with them. The
 server still only ever sends ciphertext. Signing out deletes the kept keys.
 
-## 4leaf and 4dm
+## 4leaf and 4dm: one website
 
-4leaf's DMs buttons open 4dm already signed in, and the clover at the top of 4dm's rail goes back to the 4leaf
-page you came from. How the sign-in moves over: 4leaf asks the `dm-handoff` function for a one-time code (it
-checks your 4leaf session), then opens `4dm.pages.dev/#/handoff/<code>`. 4dm swaps the code for a sign-in once.
-A code works one time, for 60 seconds, travels after the `#` (so no server sees it in the address), and only its
-SHA-256 is stored (`supabase/handoff.sql`). If 4dm is already signed in to a different account, it stays on that
-account and says so. Code: `public/src/leaf.js`, `supabase/functions/dm-handoff/`.
+4dm lives inside 4leaf at **https://4leaf.pages.dev/dm/**. 4leaf's `functions/dm/[[path]].js` (a Cloudflare Pages
+Function) serves everything under `/dm/` from this project's deployment, 4dm.pages.dev, so pushing here still
+deploys 4dm. Inside 4leaf, 4dm uses 4leaf's own sign-in (same site, same session), its service worker is scoped to
+`/dm/`, and the clover at the top of the rail goes back to the 4leaf page you came from.
+
+Being one site means 4dm's encryption keys share storage with 4leaf: a script injected into any 4leaf page could
+use them. Keep that in mind when changing how 4leaf shows user content.
+
+The old address, 4dm.pages.dev, now hands that device's chat keys to your other devices (including 4dm inside
+4leaf) and then sends you there. Older messages show as locked on a new device until some device that has their
+keys opens 4dm, so open the old 4dm app once after trying the new one. (`dm-handoff` and `leaf.js`'s handoff
+are left for links from older 4leaf versions.)
 
 ## Privacy and security
 

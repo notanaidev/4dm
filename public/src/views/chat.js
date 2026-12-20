@@ -302,7 +302,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
           : m.locked ? html`<p class="bubble body locked"><${Icon} name="lock" size=${15}/>${m.locked === "broken"
             ? "This message couldn't be decrypted. It may have been changed on the way."
-            : "Encrypted message. This device doesn't have its key yet: it arrives when someone in this chat opens 4dm."}</p>`
+            : "Encrypted message. This device doesn't have its key yet: it arrives when someone in this chat opens 4dm (opening the old 4dm.pages.dev app once counts too)."}</p>`
           : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4dm doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
         ${!m.media_kind && !m.pending && text && html`<${LinkPreview} body=${m.body}/>`}

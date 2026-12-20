@@ -11,7 +11,11 @@ import { setupDevice, useSavedKeys, reveal, revealLast, seal, scheduleFill, onKe
 export const SUPABASE_URL = "https://vnserqkirzpuxnnqmouc.supabase.co";
 // A publishable key is meant to be public; row level security in the database is what protects data.
 export const SUPABASE_KEY = "sb_publishable_kkCG90DbyPug8iFlqDapfA_gbv92MMR";
-export const sb = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: "4dm-auth" } }) || null;
+// Inside 4leaf (4leaf.pages.dev/dm/) 4dm shares 4leaf's sign-in: same site, same session. On its own it keeps its own.
+export const IN_LEAF = location.hostname === "4leaf.pages.dev";
+export const sb = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY, IN_LEAF ? {} : { auth: { storageKey: "4dm-auth" } }) || null;
+/** 4dm's own address: https://4leaf.pages.dev/dm/ (or wherever it's served from). */
+export const HERE = new URL(".", location.href).href;
 
 const PROFILE = "id,username,display_name,avatar_url,bio,banned_at";
 const MSG = "id,conversation_id,author_id,kind,body,ct,iv,kv,media_path,media_kind,media_w,media_h,reply_to,created_at,edited_at";
@@ -168,8 +172,8 @@ export const retry = () => load(S.user);
 export const auth = {
   signIn: (email, password) => sb.auth.signInWithPassword({ email, password }),
   // The confirmation email links back here if 4dm.pages.dev is on the project's redirect list (see README).
-  signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } }),
-  reset: (email) => sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin }),
+  signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: HERE } }),
+  reset: (email) => sb.auth.resetPasswordForEmail(email, { redirectTo: HERE }),
   setPassword: (password) => sb.auth.updateUser({ password }),
   /** scope "global" signs out every device on the account, not just this one. */
   signOut: async (scope = "local") => {
@@ -355,7 +359,7 @@ export const topics = {
   async renameChat(cid, name) { await rpc("dm_rename_channel", { cid, cname: name }); await reload(); },
   async deleteChat(cid) { await rpc("dm_delete_channel", { cid }); dropConvo(cid); },
 };
-export const inviteLink = (code) => `${location.origin}/#/join/${code}`;
+export const inviteLink = (code) => `${HERE}#/join/${code}`;
 function dropTopic(tid) {
   for (const c of topicChats(tid)) dropConvo(c.id);
   delete S.topics[tid];

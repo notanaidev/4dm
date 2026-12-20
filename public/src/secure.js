@@ -31,6 +31,8 @@ export function setupDevice() {
   return devRunning;
 }
 let devRunning = null;
+/** Resolves once this device's encryption is set up (or has failed). */
+export const deviceReady = () => (devReady || Promise.resolve()).catch(() => {});
 async function setup() {
   dev = null; pending = new Map(); versions = new Map();
   S.devices = {}; S.kver = {}; S.device = null;

@@ -6,7 +6,7 @@ import { go } from "../router.js";
 import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat, toggleBlur } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { BOARD } from "../ui/sound.js";
+import { BOARD, preloadBoard } from "../ui/sound.js";
 import { convoTitle, displayName } from "../lib/format.js";
 
 export const callExpanded = signal(true); // phones: full-screen call, or folded down to a bar
@@ -76,7 +76,7 @@ function Tile({ user, stream, cam, mic, me, state, mirror, screen, info, speakin
 function Soundboard() {
   const [wait, setWait] = useState(false);
   const fire = (id) => { if (!sendBoard(id)) { setWait(true); setTimeout(() => setWait(false), 1200); } };
-  return html`<details class="board">
+  return html`<details class="board" onToggle=${(e) => e.currentTarget.open && preloadBoard()}>
     <summary class="round" aria-label="Soundboard" title="Soundboard"><${Icon} name="soundboard" size=${22}/></summary>
     <div class="board-pop" role="group" aria-label="Play a sound for everyone">
       ${BOARD.map((b) => html`<button key=${b.id} onClick=${() => fire(b.id)}><span aria-hidden="true">${b.emoji}</span>${b.label}</button>`)}

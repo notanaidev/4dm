@@ -4,7 +4,7 @@
 // There is no relay server, so on some networks two people can't reach each other; the tile says so.
 import { S, sb, rpc, notify, hooks, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 import { toast } from "./ui/kit.js";
-import { play, startLoop, stopLoop, playBoard, BOARD } from "./ui/sound.js";
+import { play, startLoop, stopLoop, playBoard, preloadBoard, BOARD } from "./ui/sound.js";
 
 const ICE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 const RING_FOR = 60_000;
@@ -79,7 +79,7 @@ async function enter(id, cid, video, local, started = false) {
   if (S.calls[cid]?.id !== id) S.calls[cid] = { id, conversation_id: cid, started_by: S.user.id, video, participants: 1,
     answered: !started, created_at: new Date().toISOString(), ended_at: null };
   notify();
-  startMeter(); mediaSession(true);
+  startMeter(); mediaSession(true); preloadBoard(); // about 270 KB, so a sound someone plays starts right away
   if (blurPref() && S.call.cam) toggleBlur();
   if (started && S.convos[cid]?.kind !== "channel") startLoop("ringback"); // topic calls don't ring anyone, so no ringback
   await sb.realtime.setAuth();

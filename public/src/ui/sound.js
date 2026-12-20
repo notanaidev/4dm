@@ -101,62 +101,40 @@ export function stopLoop(kind) {
 }
 
 // ---------- Soundboard ----------
-// Short call sounds, made on the fly. Everyone in the call plays them on their own device.
+// Recorded sound effects (public/sounds/board, CC0 from SFX Kit; see CREDITS.md there). Everyone in the call plays
+// them on their own device.
 export const BOARD = [
-  { id: "airhorn", emoji: "📯", label: "Air horn" },
-  { id: "rimshot", emoji: "🥁", label: "Ba dum tss" },
   { id: "applause", emoji: "👏", label: "Applause" },
-  { id: "trombone", emoji: "🎺", label: "Sad trombone" },
+  { id: "tada", emoji: "🥳", label: "Ta-da" },
+  { id: "popper", emoji: "🎉", label: "Party popper" },
+  { id: "fireworks", emoji: "🎆", label: "Fireworks" },
+  { id: "fail", emoji: "😬", label: "Fail" },
   { id: "boing", emoji: "🦘", label: "Boing" },
-  { id: "tada", emoji: "🎉", label: "Ta-da" },
+  { id: "chaching", emoji: "💰", label: "Cha-ching" },
+  { id: "dramatic", emoji: "😱", label: "Dramatic" },
+  { id: "dingdong", emoji: "🔔", label: "Ding dong" },
+  { id: "thunder", emoji: "⛈️", label: "Thunder" },
 ];
-let boardCtx = null, noiseBuf = null;
-function noise(c) {
-  if (noiseBuf) return noiseBuf;
-  noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-  const d = noiseBuf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return noiseBuf;
+let boardCtx = null;
+const buffers = {}; // id -> Promise<AudioBuffer>
+const board = () => (boardCtx ||= new AudioContext());
+function load(id) {
+  buffers[id] ||= fetch(`/sounds/board/${id}.mp3`).then((r) => {
+    if (!r.ok) throw new Error(r.status);
+    return r.arrayBuffer();
+  }).then((b) => board().decodeAudioData(b)).catch((e) => { delete buffers[id]; throw e; });
+  return buffers[id];
 }
-// One note: oscillator (or noise when wave is "noise") through an optional filter, with a quick attack and a decay.
-function note(c, out, { wave = "sine", f = 440, f2, at = 0, len = 0.3, gain = 0.2, filter, q = 1, vib = 0 }) {
-  const t = c.currentTime + 0.02 + at, g = c.createGain();
-  let src;
-  if (wave === "noise") { src = c.createBufferSource(); src.buffer = noise(c); }
-  else {
-    src = c.createOscillator(); src.type = wave; src.frequency.setValueAtTime(f, t);
-    if (f2) src.frequency.exponentialRampToValueAtTime(f2, t + len);
-    if (vib) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = 6; lg.gain.value = vib; l.connect(lg).connect(src.frequency); l.start(t); l.stop(t + len + 0.05); }
-  }
-  let node = src;
-  if (filter) { const fl = c.createBiquadFilter(); fl.type = filter[0]; fl.frequency.value = filter[1]; fl.Q.value = q; node = node.connect(fl); }
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  node.connect(g).connect(out); src.start(t); src.stop(t + len + 0.05);
-}
-const SOUNDS = {
-  airhorn: (c, o) => { for (const f of [466, 587, 698]) note(c, o, { wave: "sawtooth", f, f2: f * 1.03, len: 1, gain: 0.09, filter: ["lowpass", 2600] }); },
-  rimshot: (c, o) => {
-    note(c, o, { f: 190, f2: 70, len: 0.16, gain: 0.5 }); note(c, o, { f: 190, f2: 70, at: 0.2, len: 0.16, gain: 0.5 });
-    note(c, o, { wave: "noise", at: 0.46, len: 0.9, gain: 0.22, filter: ["highpass", 6500] }); note(c, o, { f: 160, f2: 60, at: 0.46, len: 0.2, gain: 0.45 });
-  },
-  applause: (c, o) => { for (let i = 0; i < 70; i++) note(c, o, { wave: "noise", at: Math.random() * 2.4 * Math.sqrt(Math.random()), len: 0.06, gain: 0.05 + Math.random() * 0.12, filter: ["bandpass", 900 + Math.random() * 1600], q: 1.2 }); },
-  trombone: (c, o) => {
-    [392, 370, 349].forEach((f, i) => note(c, o, { wave: "sawtooth", f, at: i * 0.42, len: 0.4, gain: 0.12, filter: ["lowpass", 1100] }));
-    note(c, o, { wave: "sawtooth", f: 330, f2: 311, at: 1.26, len: 1.3, gain: 0.12, filter: ["lowpass", 1100], vib: 9 });
-  },
-  boing: (c, o) => note(c, o, { f: 110, f2: 520, len: 0.55, gain: 0.3, vib: 40 }),
-  tada: (c, o) => {
-    note(c, o, { wave: "triangle", f: 523, len: 0.12, gain: 0.2 }); note(c, o, { wave: "triangle", f: 659, at: 0.1, len: 0.12, gain: 0.2 });
-    for (const f of [523, 659, 784, 1047]) note(c, o, { wave: "triangle", f, at: 0.22, len: 1.1, gain: 0.12 });
-  },
-};
+/** Fetch every sound ahead of time (when the soundboard opens), so the first press plays at once. */
+export function preloadBoard() { BOARD.forEach((b) => load(b.id).catch(() => {})); }
 /** Play a soundboard sound at `volume` (0–1, the volume you set for whoever played it). */
-export function playBoard(id, volume = 1) {
-  if (!SOUNDS[id] || volume <= 0) return;
+export async function playBoard(id, volume = 1) {
+  if (!BOARD.some((b) => b.id === id) || volume <= 0) return;
   try {
-    boardCtx ||= new AudioContext();
-    if (boardCtx.state === "suspended") boardCtx.resume();
-    const out = boardCtx.createGain(); out.gain.value = volume; out.connect(boardCtx.destination);
-    SOUNDS[id](boardCtx, out);
+    const buf = await load(id), c = board();
+    if (c.state === "suspended") await c.resume();
+    const src = c.createBufferSource(), g = c.createGain();
+    src.buffer = buf; g.gain.value = volume;
+    src.connect(g).connect(c.destination); src.start();
   } catch {}
 }

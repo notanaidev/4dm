@@ -28,7 +28,7 @@ Live: https://4dm.pages.dev
   after adding 4dm to the Home Screen (iOS 16.4 or later).
 - **Topics:** Discord-style spaces with several chats each (see below).
 - **In calls:** a green ring on whoever's talking, a volume slider on each person's tile, a soundboard
-  (sounds everyone hears, one per person every 2 s), background blur (Google's MediaPipe selfie model,
+  (10 recorded CC0 sound effects from SFX Kit in `public/sounds/board`, which everyone hears; one per person every 2 s), background blur (Google's MediaPipe selfie model,
   bundled in `public/src/vendor/mediapipe` and fetched only when first turned on), and a pop-out video window.
   Leaving the app on iPhone/iPad pauses your mic, camera and screen sharing (Apple does this to every website):
   others see "away", and coming back restarts what it can and offers "Share again".

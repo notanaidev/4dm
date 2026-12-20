@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
   S, useStore, topics, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
-  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor,
+  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost,
 } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
@@ -11,6 +11,7 @@ import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
 import { Mood } from "./status.js";
+import { previewsOn, unencrypted } from "../secure.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
 import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
@@ -39,6 +40,8 @@ export function ChatPage({ cid }) {
   const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), group = c.kind !== "dm", topic = c.topic_id && s.topics[c.topic_id];
   const invite = () => (topic ? openTopic({ mode: "invite", tid: topic.id }) : openPicker({ mode: "add", cid }));
   const blocked = other && s.blocked[other];
+  const [closed, setClosed] = useState(false); // a DM you can no longer send in
+  useEffect(() => { setClosed(false); if (other && !blocked) canPost(cid).then((ok) => setClosed(!ok)); }, [cid, other, blocked, s.rel[other]?.state]);
   const toggleMembers = () => {
     if (matchMedia("(max-width: 1099px)").matches) return setMembersSheet(true);
     setMembers(!members);
@@ -64,6 +67,7 @@ export function ChatPage({ cid }) {
         <${CallBanner} c=${c}/>
         <${MessageList} c=${c} title=${title} onReply=${setReply} editing=${editing} setEditing=${setEditing}/>
         ${blocked ? html`<div class="composer-blocked">You blocked ${displayName(s.users[other])}. <button class="link" onClick=${() => run(() => friends.unblock(other))}>Unblock</button> to message them.</div>`
+          : closed ? html`<div class="composer-blocked">You can't message ${displayName(s.users[other])} right now.${s.rel[other]?.state !== "friend" ? " They only take messages from friends." : ""}</div>`
           : html`<${Composer} c=${c} title=${title} reply=${reply} setReply=${setReply} setEditing=${setEditing}/>`}
       </div>
       ${group && members && html`<aside class="members-panel desktop-only" aria-label="Members"><${Members} c=${c}/></aside>`}
@@ -240,6 +244,7 @@ function ChatStart({ c, title }) {
     <p>${c.kind === "channel" ? html`This is the start of <b>${title}</b> in ${s.topics[c.topic_id]?.name || "this topic"}.`
       : c.kind === "group" ? html`Welcome to the beginning of the <b>${title}</b> group.`
       : html`This is the beginning of your direct message history with <b>${displayName(s.users[other])}</b>.`}</p>
+    <p class="enc-note"><${Icon} name="lock" size=${15}/><span>Messages here are end-to-end encrypted. Only the people in this chat can read them. <a class="link" href="#/safety">How it works</a></span></p>
   </div>`;
 }
 
@@ -281,7 +286,11 @@ function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
         ${head && html`<p class="msg-meta"><button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>
           <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
+          : m.locked ? html`<p class="body locked"><${Icon} name="lock" size=${15}/>${m.locked === "broken"
+            ? "This message couldn't be decrypted. It may have been changed on the way."
+            : "Encrypted message. This device doesn't have its key yet: it arrives when someone in this chat opens 4dm."}</p>`
           : m.body && html`<p class="body">${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}</p>`}
+        ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4dm doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
         ${m.media_kind ? html`<${Attachment} m=${m}/>` : !m.pending && !editing && m.body && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
         ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
@@ -309,7 +318,7 @@ function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
 function LinkPreview({ body }) {
   useStore();
   const [badPic, setBadPic] = useState(false);
-  const href = linkify(body).find((p) => p.href)?.href;
+  const href = previewsOn() && linkify(body).find((p) => p.href)?.href; // off unless you turn it on in Safety
   const p = href && previewFor(href);
   if (!p) return null;
   // The picture comes through Cloudinary so the site never sees who is reading.

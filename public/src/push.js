@@ -25,7 +25,8 @@ async function refresh() {
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 async function save(sub) {
-  await rpc("dm_push_save", { ep: sub.endpoint, key: b64(sub.getKey("p256dh")), secret: b64(sub.getKey("auth")) });
+  // Tied to this device, so removing the device stops its notifications, and encrypted messages can be decrypted here.
+  await rpc("dm_push_save", { ep: sub.endpoint, key: b64(sub.getKey("p256dh")), secret: b64(sub.getKey("auth")), dev: S.device?.id || null });
 }
 
 /** Must run from a tap: browsers only ask for permission then. */

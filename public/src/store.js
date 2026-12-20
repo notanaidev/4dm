@@ -4,6 +4,7 @@
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
+import { setupDevice, reveal, revealLast, seal, scheduleFill, onKeyCopy, onKeyVersion, onDevice, refreshChat } from "./secure.js";
 
 export const SUPABASE_URL = "https://vnserqkirzpuxnnqmouc.supabase.co";
 // A publishable key is meant to be public; row level security in the database is what protects data.
@@ -11,13 +12,13 @@ export const SUPABASE_KEY = "sb_publishable_kkCG90DbyPug8iFlqDapfA_gbv92MMR";
 export const sb = window.supabase?.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: "4dm-auth" } }) || null;
 
 const PROFILE = "id,username,display_name,avatar_url,bio,banned_at";
-const MSG = "id,conversation_id,author_id,kind,body,media_path,media_kind,media_w,media_h,reply_to,created_at,edited_at";
+const MSG = "id,conversation_id,author_id,kind,body,ct,iv,kv,media_path,media_kind,media_w,media_h,reply_to,created_at,edited_at";
 const PAGE = 50;
 
 const blank = () => ({
   user: null, // the signed-in account
   me: null, // their 4leaf profile
-  settings: { dm_from: "friends", discoverable: true, show_online: true },
+  settings: { dm_from: "friends", discoverable: true, show_online: true, call_from: "everyone", add_from: "friends" },
   users: {}, // id -> profile
   rel: {}, // other person's id -> { id: friendship row id, state: "friend" | "incoming" | "outgoing", at }
   blocked: {}, // ids you blocked (4leaf's block list)
@@ -33,6 +34,7 @@ const blank = () => ({
   reads: {}, // conversation id -> { user id: when they last read it }
   previews: {}, // link -> { title, description, site, image } | null, or "loading"
   statuses: {}, // user id -> { emoji, label, expires_at }: how they feel right now
+  devices: {}, kver: {}, device: null, encryptionError: null, // encryption: see secure.js
   extras: {}, // user id -> 4dm profile extras { banner_path, accent, links, activity_kind, activity_text }
   notes: {}, // user id -> your private note about them ("" for none), once loaded
 });
@@ -97,8 +99,11 @@ async function load(user) {
     if (seq !== loadSeq) return;
     if (!me) { S.status = "needsProfile"; return notify(); }
     S.me = me; S.users[me.id] = me;
-    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), needExtras([me.id])]);
+    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), needExtras([me.id]),
+      // A device-key problem shouldn't keep you out of 4dm (Safety is where you'd fix it): sending just says why.
+      setupDevice().catch((e) => { S.encryptionError = e.message; })]);
     if (seq !== loadSeq) return;
+    await Promise.all(Object.values(S.convos).map(revealLast)); // the chat list's encrypted last messages
     S.status = "ready";
     subscribe();
     joinOnline();
@@ -118,9 +123,10 @@ export const auth = {
   signUp: (email, password) => sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } }),
   reset: (email) => sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin }),
   setPassword: (password) => sb.auth.updateUser({ password }),
-  signOut: async () => {
+  /** scope "global" signs out every device on the account, not just this one. */
+  signOut: async (scope = "local") => {
     for (const f of hooks.signOut) await Promise.resolve(f()).catch(() => {});
-    return sb.auth.signOut();
+    return sb.auth.signOut({ scope });
   },
 };
 
@@ -153,7 +159,7 @@ export async function updateProfile(patch) {
 }
 
 async function loadSettings() {
-  const { data, error } = await sb.from("dm_settings").select("dm_from,discoverable,show_online").eq("user_id", S.user.id).maybeSingle();
+  const { data, error } = await sb.from("dm_settings").select("dm_from,discoverable,show_online,call_from,add_from").eq("user_id", S.user.id).maybeSingle();
   if (error) throw error;
   if (data) S.settings = data;
 }
@@ -164,6 +170,12 @@ export async function saveSettings(patch) {
   if (error) { S.settings = before; notify(); throw new Error(errText(error)); }
   // Realtime checks who may show as online when the channel is joined, so join again.
   if ("show_online" in patch && patch.show_online !== before.show_online) { leaveOnline(); joinOnline(); }
+}
+
+/** Can you still send in this DM? (They may take messages from friends only, or one of you blocked the other.) */
+export async function canPost(cid) {
+  const { data, error } = await sb.rpc("dm_can_post", { cid });
+  return error ? true : !!data; // on a network error, let sending try and report its own error
 }
 
 // ---------- Friends and blocks ----------
@@ -248,6 +260,7 @@ async function loadInbox() {
     (S.reads[m.conversation_id] ||= {})[m.user_id] = m.last_read_at;
     convos[m.conversation_id]?.members.push(m.user_id);
   }
+  await Promise.all(Object.values(convos).map(revealLast));
   S.convos = convos;
   await needUsers(mem.data.map((m) => m.user_id).concat(inbox.data.map((c) => c.last_author), tmem.data.map((m) => m.user_id)));
 }
@@ -349,6 +362,7 @@ export async function loadMessages(cid, older = false) {
   const { data, error } = await q;
   box.loading = false;
   if (error) { box.error = errText(error); return notify(); }
+  await Promise.all(data.map(reveal));
   put(cid, data);
   box.more = data.length === PAGE;
   await Promise.all([loadReactions(data.map((m) => m.id)), needUsers(data.map((m) => m.author_id))]);
@@ -426,18 +440,32 @@ async function deliver(cid, m) {
       uploaded = m._uploaded || await uploadFile(m._file, (p) => { m.progress = p; notify(); });
       m._uploaded = uploaded;
     }
-    const row = { id: m.id, conversation_id: cid, author_id: S.user.id, body: m.body, reply_to: m.reply_to };
+    const row = { id: m.id, conversation_id: cid, author_id: S.user.id, reply_to: m.reply_to };
     if (uploaded) Object.assign(row, { media_path: uploaded.path, media_kind: uploaded.kind, media_w: uploaded.w, media_h: uploaded.h });
-    const { data, error } = await sb.from("dm_messages").insert(row).select(MSG).single();
-    if (error) throw error;
-    Object.assign(m, data, { pending: undefined, _file: undefined, _uploaded: undefined, progress: undefined });
+    const data = await withFreshKey(cid, async () => {
+      if (m.body) Object.assign(row, await seal(cid, m.id, m.body)); // only the encrypted text leaves this device
+      return sb.from("dm_messages").insert(row).select(MSG).single();
+    });
+    Object.assign(m, data, { body: m.body, pending: undefined, _file: undefined, _uploaded: undefined, progress: undefined });
     put(cid, [m]);
     const c = S.convos[cid];
-    if (c && data.created_at >= c.last_message_at) Object.assign(c, lastFields(data), { last_message_at: data.created_at });
+    if (c && data.created_at >= c.last_message_at) Object.assign(c, lastFields(m), { last_message_at: data.created_at });
   } catch (e) {
     m.pending = "failed"; m.error = errText(e);
   }
   notify();
+}
+
+// The database refuses encrypted text under an out-of-date chat key ("key_conflict": someone left or a device was
+// removed since this device last looked). Refresh, which makes a new key, and try once more.
+async function withFreshKey(cid, attempt) {
+  let { data, error } = await attempt();
+  if (error && /key_conflict/.test(error.message)) {
+    await refreshChat(cid);
+    ({ data, error } = await attempt());
+  }
+  if (error) throw error;
+  return data;
 }
 
 async function media(body) {
@@ -476,9 +504,12 @@ export async function editMessage(cid, id, body) {
   if (!m || !body.trim() || body.trim() === m.body) return;
   const before = { body: m.body, edited_at: m.edited_at };
   Object.assign(m, { body: body.trim(), edited_at: new Date().toISOString() }); notify();
-  const { data, error } = await sb.from("dm_messages").update({ body: body.trim() }).eq("id", id).select(MSG).single();
+  let data, error;
+  try {
+    data = await withFreshKey(cid, async () => sb.from("dm_messages").update({ body: null, ...(await seal(cid, id, body.trim())) }).eq("id", id).select(MSG).single());
+  } catch (e) { error = e; }
   if (error) { Object.assign(m, before); notify(); throw new Error(errText(error)); }
-  put(cid, [data]); notify();
+  put(cid, [{ ...data, body: body.trim() }]); notify();
 }
 export async function deleteMessage(cid, id) {
   const box = S.msgs[cid], m = box?.list.find((x) => x.id === id);
@@ -528,6 +559,9 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topics" }, onTopic)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_members" }, onTopicMember)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_profiles" }, ({ new: n }) => { if (n?.user_id && S.users[n.user_id]) { S.extras[n.user_id] = n; notify(); } })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "dm_keys" }, onKeyCopy)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "dm_key_versions" }, onKeyVersion)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_devices" }, onDevice)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_status" }, ({ new: n }) => { if (n?.user_id) { S.statuses[n.user_id] = n; notify(); } })
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
@@ -553,7 +587,8 @@ async function resync() {
   notify();
 }
 
-function onMessage({ eventType, new: n, old: o }) {
+async function onMessage({ eventType, new: n, old: o }) {
+  if (n?.ct) await reveal(n);
   if (eventType === "DELETE") {
     for (const [cid, box] of Object.entries(S.msgs)) {
       const len = box.list.length;
@@ -598,7 +633,8 @@ function onCall({ new: n }) {
   notify();
 }
 
-const lastFields = (m) => ({ last_body: m.body, last_author: m.author_id, last_kind: m.kind, last_media: m.media_kind });
+const lastFields = (m) => ({ last_body: m.body, last_author: m.author_id, last_kind: m.kind, last_media: m.media_kind,
+  last_id: m.id, last_ct: m.ct || null, last_iv: m.iv || null, last_kv: m.kv || null, last_locked: m.locked });
 
 function onReaction({ eventType, new: n, old: o }) {
   if (eventType === "DELETE") {
@@ -627,6 +663,7 @@ function onMember({ eventType, new: n, old: o }) {
     const c = S.convos[n.conversation_id];
     if (!c.members.includes(n.user_id)) c.members.push(n.user_id);
     needUsers([n.user_id]);
+    scheduleFill(); // give the new member's devices the chat's keys
   }
   notify();
 }

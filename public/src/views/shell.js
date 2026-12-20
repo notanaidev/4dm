@@ -9,9 +9,11 @@ import { Sidebar } from "./sidebar.js";
 import { FriendsPage } from "./friends.js";
 import { ChatPage } from "./chat.js";
 import { SettingsPage } from "./settings.js";
+import { SafetyPage } from "./safety.js";
 import { ProfileHost, PickerHost, SwitcherHost } from "./people.js";
 import { StatusHost } from "./status.js";
 import { TourHost } from "./tour.js";
+import { LockScreen } from "./lock.js";
 import { TopicHost, JoinPage, topicStart, rememberChat } from "./topics.js";
 import { convoTitle } from "../lib/format.js";
 import { IncomingCall, CallDock } from "./call.js";
@@ -45,7 +47,8 @@ export function App() {
       ${s.user && html`<button class="btn btn-ghost" onClick=${() => auth.signOut()}>Sign out</button>`}</div></main>`;
   else if (s.status === "signedOut") screen = html`<${AuthScreen}/>`;
   else if (s.status === "needsProfile") screen = html`<${SetupScreen}/>`;
-  else screen = html`<${Layout} route=${route}/>`;
+  // The app lock covers the app instead of replacing it, so a call keeps going underneath.
+  else screen = html`<div id="app-body" class="app-body"><${Layout} route=${route}/></div><${LockScreen}/>`;
 
   return html`${screen}<${ResetPassword}/><${ConfirmHost}/><${Toasts}/>`;
 }
@@ -85,6 +88,7 @@ function Layout({ route }) {
     : name === "t" ? (s.topics[route.param] ? html`<section class="page center-page"><span class="spinner" aria-label="Loading"/></section>`
       : html`<section class="page"><${Empty} icon="chat" title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
     : name === "settings" ? html`<${SettingsPage}/>`
+    : name === "safety" ? html`<${SafetyPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;
   return html`<div class=${"layout view-" + name + (s.call && chat !== s.call.cid ? " has-dock" : "")}>
     <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>

@@ -6,6 +6,32 @@ separate app from 4leaf, but it uses the same accounts: you sign in with your
 
 Live: https://4dm.pages.dev
 
+## Privacy and security
+
+4dm is built to be private first.
+
+- **Encrypted messages:** text is encrypted on your device before it's sent
+  (AES-256-GCM, with a key per chat that's locked separately for every device
+  in it using ECDH P-256). The server stores and relays only the encrypted
+  text, and the database refuses unencrypted text. When someone leaves a chat
+  or a device is removed, the next message gets a new key.
+  Code: `public/src/lib/e2ee.js`, `public/src/secure.js`, `supabase/e2ee.sql`,
+  `supabase/e2ee-hardening.sql`.
+- **App lock:** a passcode, plus Face ID or a fingerprint where the device has
+  one. Only a salted hash of the passcode is stored, on the device.
+- **Who can reach me:** choose who can message you, call you, and add you to
+  groups and topics. The server enforces these, not just the app.
+- **New-device alerts and the Safety page** (`#/safety`): a checkup, your
+  devices (with Remove and "Sign out everywhere"), and a plain summary of what
+  is and isn't protected.
+
+Not encrypted yet: photos, videos and voice messages (private links only chat
+members get), group and topic names, messages sent before encryption was added,
+and who talks to whom and when. The server also says which devices belong to
+whom, and there's no way yet to compare devices with each other (like Signal's
+safety numbers), so a dishonest server could slip in a device of its own. Notifications show the text only for
+keys from devices this device has already checked.
+
 ## What it does
 
 - **Friends:** add by username, accept or cancel requests, remove, block.

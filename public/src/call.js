@@ -588,10 +588,16 @@ async function onSignal(m) {
 }
 
 // ---------- Ringing ----------
+// Your "Who can call me" setting. The database refuses DM calls you don't allow; group calls just don't ring.
+function mayRing(who) {
+  const from = S.settings.call_from;
+  return from === "everyone" || (from === "friends" && S.rel[who]?.state === "friend");
+}
 function ringing(k) {
   return k && !k.ended_at && k.started_by !== S.user?.id && !declined.has(k.id) && S.call?.id !== k.id
     && !(k.answered && S.convos[k.conversation_id]?.kind === "dm")
     && S.convos[k.conversation_id]?.kind !== "channel" // topic calls are drop-in, like voice channels: they don't ring
+    && mayRing(k.started_by)
     && Date.now() - Date.parse(k.created_at) < RING_FOR;
 }
 function check() {

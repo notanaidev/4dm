@@ -39,7 +39,7 @@ export function AuthScreen() {
     <form class="auth-card" onSubmit=${submit} noValidate>
       <${Logo} big/>
       <h1 class="auth-title">${signUp ? "Join 4dm" : "Welcome back"}</h1>
-      <p class="auth-sub">${signUp ? "Message your friends one-on-one or in group chats." : "Sign in to pick up your chats."}</p>
+      <p class="auth-sub">${signUp ? "Private chats with your friends. Messages are end-to-end encrypted, so only you and the people you talk to can read them." : "Sign in to your private chats."}</p>
       <p class="auth-note"><${Icon} name="lock" size=${16}/><span>4dm uses your <b>4leaf</b> account. Already on 4leaf? Sign in with the same email and password.</span></p>
       <${Field} label="Email" id="email">
         <input id="email" class="input" type="email" autocomplete="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="you@example.com" required/>

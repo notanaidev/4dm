@@ -32,6 +32,11 @@ export function SettingsPage() {
   return html`<section class="page">
     <${PageHead} title="Settings" icon="settings"/>
     <div class="page-body narrow">
+      <a class="card safety-link" href="#/safety">
+        <span class="safety-badge sm" aria-hidden="true"><${Icon} name="shield" size=${22} fill/></span>
+        <span><b>Safety</b><small>Encryption, app lock, your devices and a quick checkup</small></span>
+        <${Icon} name="next" size=${18}/>
+      </a>
       <form class="card" onSubmit=${save}>
         <h2>Profile</h2>
         <div class="me-card"><${Avatar} user=${s.me} size=${64}/><div><b>@${s.me.username}</b><small>${s.user.email}</small></div></div>
@@ -50,9 +55,17 @@ export function SettingsPage() {
       <div class="card">
         <h2>Privacy</h2>
         <div class="setting"><div class="setting-text"><span class="setting-label">Who can send you a direct message</span>
-          <span class="setting-desc">Friends can always message you. Group chats only add people's friends.</span></div></div>
+          <span class="setting-desc">Friends can always message you. With "Friends only", someone who isn't your friend can't keep messaging you in an old chat either.</span></div></div>
         <${Segmented} label="Who can send you a direct message" value=${s.settings.dm_from} onChange=${(v) => setting({ dm_from: v })}
           options=${[{ value: "friends", label: "Friends only" }, { value: "everyone", label: "Everyone" }]}/>
+        <div class="setting"><div class="setting-text"><span class="setting-label">Who can call you</span>
+          <span class="setting-desc">"Everyone" means anyone you have a chat with. Group calls you don't allow still happen; they just don't ring you.</span></div></div>
+        <${Segmented} label="Who can call you" value=${s.settings.call_from} onChange=${(v) => setting({ call_from: v })}
+          options=${[{ value: "everyone", label: "Everyone" }, { value: "friends", label: "Friends" }, { value: "nobody", label: "Nobody" }]}/>
+        <div class="setting"><div class="setting-text"><span class="setting-label">Who can add you to groups and topics</span>
+          <span class="setting-desc">With "Nobody", you join topics only through an invite link you open yourself.</span></div></div>
+        <${Segmented} label="Who can add you to groups and topics" value=${s.settings.add_from} onChange=${(v) => setting({ add_from: v })}
+          options=${[{ value: "friends", label: "Friends" }, { value: "nobody", label: "Nobody" }]}/>
         <${Toggle} id="disc" label="Show me in search" desc="Others can find you by name in Add Friend. Anyone who knows your exact username can still send a request."
           checked=${s.settings.discoverable} onChange=${(v) => setting({ discoverable: v })}/>
         <${Toggle} id="online" label="Show when I'm online" desc="Others see a green dot on your picture while you have 4dm open."

@@ -14,7 +14,7 @@ export const openTour = () => tourSig.set(true);
 
 const STEPS = [
   { icon: "chat", title: "Welcome to 4dm", text: "Private chats with your friends, one-on-one or in groups, using your 4leaf account. Here's a quick look around." },
-  { icon: "shield", title: "Private by design", text: "Your messages are locked on your device before they're sent, so only the people in the chat can read them; 4dm's server only stores locked copies. Turn on App lock and check your devices in Safety.", safety: true },
+  { icon: "seal", title: "Private by design", text: "Your messages are locked on your device before they're sent, so only the people in the chat can read them; 4dm's server only stores locked copies. Turn on App lock and check your devices in Safety.", safety: true },
   { icon: "friends", title: "Add your friends", friends: true, text: "Open Friends, then Add Friend, and type their username. Once they accept, start a chat with the + next to Messages." },
   { icon: "hash", title: "Topics", text: "The icons down the left are topics: spaces with several chats each, like a server. Make one with the + and invite people with a link." },
   { icon: "phone", title: "Calls", text: "Start a voice or video call from the top of any chat. In a call you can share your screen, play soundboard sounds and set each person's volume." },

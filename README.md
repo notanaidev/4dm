@@ -6,6 +6,15 @@ separate app from 4leaf, but it uses the same accounts: you sign in with your
 
 Live: https://4dm.pages.dev
 
+## 4leaf and 4dm
+
+4leaf's DMs buttons open 4dm already signed in, and the clover at the top of 4dm's rail goes back to the 4leaf
+page you came from. How the sign-in moves over: 4leaf asks the `dm-handoff` function for a one-time code (it
+checks your 4leaf session), then opens `4dm.pages.dev/#/handoff/<code>`. 4dm swaps the code for a sign-in once.
+A code works one time, for 60 seconds, travels after the `#` (so no server sees it in the address), and only its
+SHA-256 is stored (`supabase/handoff.sql`). If 4dm is already signed in to a different account, it stays on that
+account and says so. Code: `public/src/leaf.js`, `supabase/functions/dm-handoff/`.
+
 ## Privacy and security
 
 4dm is built to be private first.

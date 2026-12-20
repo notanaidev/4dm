@@ -1,7 +1,8 @@
 // Sign in, create an account, first-time username, and setting a new password from a reset link.
 // Accounts are 4leaf accounts: one email and password works in both apps.
 import { html, useState } from "../vendor/preact-htm.js";
-import { auth, createProfile, recovery, S, errText } from "../store.js";
+import { auth, createProfile, recovery, S, errText, takeHandoffResult } from "../store.js";
+import { leafURL } from "../leaf.js";
 import { Sheet, Field, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { usernameProblem } from "../lib/format.js";
@@ -13,7 +14,8 @@ export function AuthScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(null); // { text, tone }
+  const [msg, setMsg] = useState(() => (takeHandoffResult() === "failed"
+    ? { text: "4leaf couldn't sign you in here automatically. Sign in with your 4leaf email and password instead.", tone: "error" } : null)); // { text, tone }
   const signUp = mode === "signup";
 
   const submit = async (e) => {
@@ -36,11 +38,21 @@ export function AuthScreen() {
   const flip = () => { setMode(signUp ? "signin" : "signup"); setMsg(null); };
 
   return html`<main class="auth">
+    <section class="auth-hero" aria-label="About 4dm">
+      <a class="back-leaf" href=${leafURL()}><${Icon} name="clover" size=${18}/>Back to 4leaf</a>
+      <span class="hero-seal" aria-hidden="true"><${Icon} name="seal" size=${132}/></span>
+      <p class="hero-line">Say anything.<br/>It's sealed.</p>
+      <ul class="hero-points">
+        <li><${Icon} name="seal" size=${18}/><span><b>Sealed messages.</b> Locked on your phone before they're sent. Only the people in the chat hold the key.</span></li>
+        <li><${Icon} name="fingerprint" size=${18}/><span><b>App lock.</b> A passcode or Face ID, so a borrowed phone can't open your chats.</span></li>
+        <li><${Icon} name="shield" size=${18}/><span><b>You choose who reaches you.</b> Messages, calls and group invites, enforced by the server.</span></li>
+      </ul>
+    </section>
     <form class="auth-card" onSubmit=${submit} noValidate>
       <${Logo} big/>
       <h1 class="auth-title">${signUp ? "Join 4dm" : "Welcome back"}</h1>
-      <p class="auth-sub">${signUp ? "Private chats with your friends. Messages are end-to-end encrypted, so only you and the people you talk to can read them." : "Sign in to your private chats."}</p>
-      <p class="auth-note"><${Icon} name="lock" size=${16}/><span>4dm uses your <b>4leaf</b> account. Already on 4leaf? Sign in with the same email and password.</span></p>
+      <p class="auth-sub">${signUp ? "Private chats and calls with your friends." : "Sign in to your private chats."}</p>
+      <p class="auth-note"><${Icon} name="clover" size=${16}/><span>4dm uses your <b>4leaf</b> account. Already on 4leaf? Sign in with the same email and password.</span></p>
       <${Field} label="Email" id="email">
         <input id="email" class="input" type="email" autocomplete="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="you@example.com" required/>
       <//>

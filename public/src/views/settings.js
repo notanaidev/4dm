@@ -33,7 +33,7 @@ export function SettingsPage() {
     <${PageHead} title="Settings" icon="settings"/>
     <div class="page-body narrow">
       <a class="card safety-link" href="#/safety">
-        <span class="safety-badge sm" aria-hidden="true"><${Icon} name="shield" size=${22} fill/></span>
+        <span class="safety-badge sm" aria-hidden="true"><${Icon} name="seal" size=${26}/></span>
         <span><b>Safety</b><small>Encryption, app lock, your devices and a quick checkup</small></span>
         <${Icon} name="next" size=${18}/>
       </a>

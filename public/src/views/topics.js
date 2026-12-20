@@ -5,6 +5,7 @@ import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, invit
 import { go } from "../router.js";
 import { Sheet, Avatar, Empty, signal, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
+import { leafURL } from "../leaf.js";
 import { displayName } from "../lib/format.js";
 
 const dialog = signal(null); // { mode: "create" | "menu" | "invite" | "edit" | "chat" | "rename", tid?, cid? }
@@ -37,6 +38,9 @@ export function Rail({ topic }) {
   const s = useStore();
   const home = homeUnread() + Object.values(s.rel).filter((r) => r.state === "incoming").length;
   return html`<nav class="rail" aria-label="Topics">
+    <a href=${leafURL()} class="rail-item leaf" aria-label="Back to 4leaf" title="Back to 4leaf">
+      <span class="topic-badge leaf" aria-hidden="true"><${Icon} name="clover" size=${26}/></span><span class="rail-label" aria-hidden="true">4leaf</span>
+    </a>
     <a href="#/" class=${"rail-item" + (!topic ? " on" : "")} aria-current=${!topic ? "page" : undefined}
       aria-label=${`Direct messages${home ? `, ${home} unread` : ""}`} title="Direct messages">
       <span class="topic-badge home" aria-hidden="true"><${Icon} name="chat" size=${24} fill=${!topic}/></span>

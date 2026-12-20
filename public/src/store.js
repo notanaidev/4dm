@@ -1,6 +1,7 @@
 // 4dm's data layer. Accounts, chats and live updates come from Supabase (4leaf's project, dm_* tables);
 // attachments go straight from the browser to Cloudinary through the dm-media function.
 // Screens read state with useStore() and change things only through `store.*`.
+import { takeHandoff } from "./leaf.js";
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
@@ -79,9 +80,14 @@ export async function boot() {
     // Supabase calls this inside its own lock: start loading afterwards.
     if ((session?.user?.id || null) !== (S.user?.id || null)) setTimeout(() => load(session?.user || null), 0);
   });
+  // Opened from 4leaf: sign in with the one-time code it sent (see leaf.js).
+  handoff = await takeHandoff();
   const { data } = await sb.auth.getSession();
   if (loadSeq === 0) await load(data.session?.user || null);
 }
+/** What happened when 4leaf opened 4dm (null if it didn't): read once by the screens that say so. */
+export let handoff = null;
+export const takeHandoffResult = () => { const h = handoff; handoff = null; return h; };
 
 async function load(user) {
   const seq = ++loadSeq;

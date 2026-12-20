@@ -8,7 +8,6 @@ import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { auth } from "../store.js";
 import { signal, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { Logo } from "./auth.js";
 
 const KEY = "4dm:lock";
 const b64 = (u) => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -105,8 +104,9 @@ export function LockScreen() {
   const signOut = () => { setLock({ on: false }); auth.signOut().catch((x) => toast(x.message, "error")); };
   return html`<div class="lock" role="dialog" aria-modal="true" aria-labelledby="lock-h">
     <div class="lock-card">
-      <${Logo} big/>
-      <h1 id="lock-h"><${Icon} name="lock" size=${20}/>4dm is locked</h1>
+      <span class="lock-seal" aria-hidden="true"><${Icon} name="seal" size=${84}/></span>
+      <h1 id="lock-h">4dm is locked</h1>
+      <p class="muted">Your chats are sealed until you unlock.</p>
       ${s.cred && html`<button class="btn btn-sun btn-block" onClick=${bio} disabled=${busy}><${Icon} name="fingerprint" size=${20}/>Unlock with Face ID or Touch ID</button>`}
       ${s.pin && html`<form onSubmit=${submit} class="lock-form">
         <label for="lock-code" class=${s.cred ? "muted small" : "sr-only"}>${s.cred ? "Or use your passcode" : "Passcode"}</label>

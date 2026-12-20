@@ -40,7 +40,7 @@ export function SafetyPage() {
     <${PageHead} title="Safety" icon="shield"/>
     <div class="page-body narrow">
       <div class="card safety-hero">
-        <div class="safety-badge" aria-hidden="true"><${Icon} name="shield" size=${30} fill/></div>
+        <div class="safety-badge" aria-hidden="true"><${Icon} name="seal" size=${40}/></div>
         <div><h2>Your messages are end-to-end encrypted</h2>
           <p class="muted">They're locked on your device and only open on the devices of the people in the chat. 4dm's server only ever stores locked copies it can't read.</p></div>
       </div>

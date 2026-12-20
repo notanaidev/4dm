@@ -89,10 +89,18 @@ export function Sheet({ title, onClose, children, small, wide, footer }) {
 /** The person's 4leaf picture, or their initials on black like 4leaf. */
 /** `decorative`: a mouse shortcut beside a name button that does the same thing, so screen readers skip it. */
 /** `online`: adds the green dot. Screens also say "Online" in text, since the picture is hidden from screen readers. */
+// People without a picture get one of these, always the same one for the same person.
+const TONES = ["#2f6b4a", "#2b6470", "#715c25", "#7a3550", "#34548a", "#5b4185", "#7a4a2c", "#4a6326"];
+const tone = (id = "") => { // FNV-1a, so similar ids still spread over all the colours
+  let h = 2166136261;
+  for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return TONES[((h ^ (h >>> 15)) >>> 0) % TONES.length];
+};
+
 export function Avatar({ user, size = 40, onClick, label, decorative, online }) {
   const [broken, setBroken] = useState(false);
   const pic = user?.avatar_url && !broken;
-  let inner = html`<span class="avatar" style=${`--s:${size}px`} aria-hidden="true">
+  let inner = html`<span class=${"avatar" + (pic ? " pic" : "")} style=${`--s:${size}px;--av:${tone(user?.id)}`} aria-hidden="true">
     ${pic ? html`<img src=${user.avatar_url} alt="" loading="lazy" onError=${() => setBroken(true)}/>` : html`<span>${size < 30 ? initials(user)[0] : initials(user)}</span>`}
   </span>`;
   if (online) inner = html`<span class="av-wrap" style=${`--s:${size}px`}>${inner}<i class="online-dot" aria-hidden="true" title="Online"/></span>`;

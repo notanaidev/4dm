@@ -1,6 +1,6 @@
 // App frame: picks the screen for the account's state, then lays out the chat list beside the page.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
-import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S } from "../store.js";
+import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S, chats, takeHandoffResult } from "../store.js";
 import { useRoute, go } from "../router.js";
 import { Toasts, ConfirmHost, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -39,6 +39,13 @@ export function App() {
     if (route.name === "c" || route.name === "t") go("#/");
   }, [leftTopic]);
 
+  // Opened from 4leaf while signed in to 4dm as someone else: say why 4dm didn't switch.
+  useEffect(() => {
+    if (s.status !== "ready") return;
+    if (takeHandoffResult() === "otherAccount")
+      toast(`You're signed in to 4dm as @${S.me?.username}, so 4dm stayed on that account. To switch, sign out in Settings.`);
+  }, [s.status]);
+
   let screen;
   if (s.status === "loading") screen = html`<main class="splash" aria-busy="true"><${Logo} big/><span class="spinner" aria-label="Loading"/></main>`;
   else if (s.status === "error") screen = html`<main class="splash">
@@ -74,6 +81,11 @@ function Layout({ route }) {
     if (cid) location.replace("#/c/" + cid);
   }, [name, route.param, phone, !!s.topics[route.param]]);
   useEffect(() => { if (chat) clearNotes(chat); }, [chat]);
+  // "#/u/<id>": the DM with that person (4leaf's DM buttons open this).
+  useEffect(() => {
+    if (name !== "u" || !route.param) return;
+    chats.openDM(route.param).then((cid) => location.replace("#/c/" + cid), (e) => { location.replace("#/"); toast(e.message, "error"); });
+  }, [name, route.param]);
   // Opened from a call notification: "#/c/<chat>?call=<call>"
   useEffect(() => { if (route.query.call) ringFor(route.query.call); }, [route.query.call, !!s.calls[chat]]);
   const calls = html`<${IncomingCall}/><${CallDock} here=${!!s.call && chat === s.call.cid}/>`;
@@ -87,6 +99,7 @@ function Layout({ route }) {
     : name === "join" && route.param ? html`<${JoinPage} key=${route.param} code=${route.param}/>`
     : name === "t" ? (s.topics[route.param] ? html`<section class="page center-page"><span class="spinner" aria-label="Loading"/></section>`
       : html`<section class="page"><${Empty} icon="chat" title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
+    : name === "u" ? html`<section class="page center-page"><span class="spinner" aria-label="Opening chat"/></section>`
     : name === "settings" ? html`<${SettingsPage}/>`
     : name === "safety" ? html`<${SafetyPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;

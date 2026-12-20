@@ -4,8 +4,8 @@
   "description": "Message your friends one-on-one or in group chats.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#101114",
-  "theme_color": "#101114",
+  "background_color": "#0b100d",
+  "theme_color": "#0b100d",
   "icons": [
     {
       "src": "icon.svg",

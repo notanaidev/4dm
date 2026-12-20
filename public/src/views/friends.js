@@ -55,7 +55,7 @@ function All() {
   if (!list.length) return html`<${Empty} icon="friends" title="No friends yet" text="Add friends by their username, then message them or start a group chat.">
     <button class="btn btn-sun" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${18}/>Add Friend</button><//>`;
   return html`<input class="input" type="search" placeholder="Search" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search friends"/>
-    <h2 class="list-head">All friends — ${list.length}</h2>
+    <h2 class="list-head">All friends <span class="count">${list.length}</span></h2>
     <ul class="people">${shown.map((u) => html`<${Person} key=${u.id} u=${u}>
       <${Round} icon="chat" label=${`Message ${displayName(u)}`} onClick=${() => messageUser(u.id)}/>
       <${Round} icon="userMinus" label=${`Remove ${displayName(u)}`} tone="danger" onClick=${async () => {
@@ -71,12 +71,12 @@ function Pending() {
   const incoming = rows("incoming"), outgoing = rows("outgoing");
   if (!incoming.length && !outgoing.length) return html`<${Empty} icon="clock" title="No pending requests" text="Requests you send or get show up here."/>`;
   return html`
-    ${incoming.length > 0 && html`<h2 class="list-head">Incoming — ${incoming.length}</h2>
+    ${incoming.length > 0 && html`<h2 class="list-head">Incoming <span class="count">${incoming.length}</span></h2>
       <ul class="people">${incoming.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} · wants to be friends`}>
         <${Round} icon="check" label=${`Accept ${displayName(u)}`} tone="ok" onClick=${() => run(() => friends.accept(u.id), `You and ${displayName(u)} are friends`)}/>
         <${Round} icon="x" label=${`Decline ${displayName(u)}`} tone="danger" onClick=${() => run(() => friends.remove(u.id))}/>
       <//>`)}</ul>`}
-    ${outgoing.length > 0 && html`<h2 class="list-head">Sent — ${outgoing.length}</h2>
+    ${outgoing.length > 0 && html`<h2 class="list-head">Sent <span class="count">${outgoing.length}</span></h2>
       <ul class="people">${outgoing.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} · request sent`}>
         <${Round} icon="x" label=${`Cancel request to ${displayName(u)}`} onClick=${() => run(() => friends.remove(u.id))}/>
       <//>`)}</ul>`}`;
@@ -86,7 +86,7 @@ function Blocked() {
   const s = useStore();
   const list = Object.keys(s.blocked).map((id) => s.users[id]).filter(Boolean);
   if (!list.length) return html`<${Empty} icon="block" title="You haven't blocked anyone" text="People you block can't message you or add you. Your 4leaf blocks apply here too."/>`;
-  return html`<h2 class="list-head">Blocked — ${list.length}</h2>
+  return html`<h2 class="list-head">Blocked <span class="count">${list.length}</span></h2>
     <ul class="people">${list.map((u) => html`<${Person} key=${u.id} u=${u}>
       <button class="btn btn-ghost sm" onClick=${() => run(() => friends.unblock(u.id), "Unblocked")}>Unblock</button>
     <//>`)}</ul>`;

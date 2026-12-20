@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
   S, useStore, topics, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
-  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost,
+  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf,
 } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
@@ -11,7 +11,7 @@ import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
 import { Mood } from "./status.js";
-import { previewsOn, unencrypted } from "../secure.js";
+import { previewsOn, unencrypted, encryptionReady } from "../secure.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
 import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
@@ -52,13 +52,16 @@ export function ChatPage({ cid }) {
     <header class="page-head chat-head">
       <button class="icon-btn phone-only" onClick=${() => go(topic ? "#/t/" + topic.id : "#/")} aria-label=${topic ? `Back to ${topic.name}` : "Back to chats"}><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
-        <${ConvoIcon} c=${c} size=${28}/><span class="chat-title-text"><h1>${title}</h1>${other && !blocked && html`<small><${Mood} id=${other} full/></small>`}</span>
+        <${ConvoIcon} c=${c} size=${36}/><span class="chat-title-text"><h1>${title}</h1>
+          <small>${other ? (blocked ? "Blocked" : statusOf(other) ? html`<${Mood} id=${other} full/>` : "@" + (s.users[other]?.username || "")) : `${c.members.length} ${c.members.length === 1 ? "person" : "people"}`}</small></span>
       </button>
       <span class="head-end">
+        <a class=${"seal-chip" + (encryptionReady() ? "" : " off")} href="#/safety" title=${encryptionReady() ? "End-to-end encrypted. See how it works" : "Encryption isn't set up on this device"}>
+          <${Icon} name="seal" size=${16}/><span>${encryptionReady() ? "Sealed" : "Not sealed here"}</span></a>
         <${CallButtons} c=${c}/>
         ${group && html`<button class="icon-btn" onClick=${invite} aria-label=${topic ? `Invite people to ${topic.name}` : "Add friends to this group"} title=${topic ? "Invite people" : "Add friends"}><${Icon} name="userPlus" size=${20}/></button>
           <button class=${"icon-btn" + (members ? " on" : "")} onClick=${toggleMembers} aria-label="Members" aria-pressed=${String(members)} title="Members"><${Icon} name="friends" size=${20}/></button>`}
-        ${topic ? html`<${ChatMenu} c=${c} t=${topic}/>` : group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
+        ${topic ? html`<${ChatMenu} c=${c} t=${topic}/>` : group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn desktop-only" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
       </span>
     </header>
     <${CallStage} c=${c}/>
@@ -156,7 +159,7 @@ function Members({ c }) {
     }
   };
   const list = c.members.map((id) => s.users[id] || { id, username: "…" });
-  return html`<h2 class="list-head">Members — ${list.length}</h2>
+  return html`<h2 class="list-head">Members <span class="count">${list.length}</span></h2>
     <ul class="people members">${list.map((u) => html`<li class="person" key=${u.id}>
       <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
         <${Avatar} user=${u} size=${32} online=${isOnline(u.id)}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""} <${Mood} id=${u.id}/></b><small>${isOnline(u.id) ? "Online" : "@" + u.username}</small></span>
@@ -225,10 +228,11 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
       ${box?.error && html`<div class="load-error" role="alert"><${Icon} name="alert" size=${18}/>${box.error}
         <button class="btn btn-ghost sm" onClick=${() => loadMessages(c.id, list.length > 0)}>Try again</button></div>`}
       ${box && !box.more && !box.loading && html`<${ChatStart} c=${c} title=${title}/>`}
-      ${rows.map(({ m, head, day }) => html`
+      ${rows.map(({ m, head, day }, i) => html`
         ${day && html`<div class="day" role="separator"><span>${dayLabel(Date.parse(m.created_at))}</span></div>`}
         ${m.id === newId && html`<div class="new-line" role="separator" aria-label="New messages"><span>New</span></div>`}
-        <${Message} key=${m.id} m=${m} head=${head} c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump} seen=${m.id === seenId}/>`)}
+        <${Message} key=${m.id} m=${m} head=${head} tail=${!rows[i + 1] || rows[i + 1].head || rows[i + 1].day || rows[i + 1].m.id === newId}
+          c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump} seen=${m.id === seenId}/>`)}
     </div>
     ${unseenBelow && html`<button class="new-below" onClick=${() => { scroller.current.scrollTop = scroller.current.scrollHeight; setUnseenBelow(false); }}>New messages <${Icon} name="next" size=${14}/></button>`}
     <div class="typing" aria-live="polite">${typers.length > 0 && html`<span class="dots" aria-hidden="true"><i/><i/><i/></span>${typingText(typers)}`}</div>
@@ -239,16 +243,16 @@ function ChatStart({ c, title }) {
   const s = useStore();
   const other = dmOther(c);
   return html`<div class="chat-start">
-    <${ConvoIcon} c=${c} size=${72}/>
+    <span class="start-icon"><${ConvoIcon} c=${c} size=${80}/><span class="start-seal" aria-hidden="true"><${Icon} name="seal" size=${30}/></span></span>
     <h2>${title}</h2>
-    <p>${c.kind === "channel" ? html`This is the start of <b>${title}</b> in ${s.topics[c.topic_id]?.name || "this topic"}.`
-      : c.kind === "group" ? html`Welcome to the beginning of the <b>${title}</b> group.`
-      : html`This is the beginning of your direct message history with <b>${displayName(s.users[other])}</b>.`}</p>
-    <p class="enc-note"><${Icon} name="lock" size=${15}/><span>Messages here are end-to-end encrypted. Only the people in this chat can read them. <a class="link" href="#/safety">How it works</a></span></p>
+    <p>${c.kind === "channel" ? html`The start of <b>${title}</b> in ${s.topics[c.topic_id]?.name || "this topic"}.`
+      : c.kind === "group" ? html`The start of the <b>${title}</b> group.`
+      : html`The start of your messages with <b>${displayName(s.users[other])}</b>.`}</p>
+    <p class="enc-note"><span>This chat is sealed: messages are locked on your device, and only the people in it hold the key. <a class="link" href="#/safety">How it works</a></span></p>
   </div>`;
 }
 
-function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
+function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen }) {
   const s = useStore();
   const author = s.users[m.author_id] || { username: "deleted", display_name: "Deleted account" };
   const mine = m.author_id === s.user.id;
@@ -256,6 +260,13 @@ function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
   const [reveal, setReveal] = useState(false);
   const [sel, setSel] = useState(false); // touch screens: tap a message to show its actions
   const time = stamp(m.created_at);
+  // The moment your message is sealed and delivered, the seal stamps onto it once.
+  const [sealed, setSealed] = useState(false);
+  const wasSending = useRef(false);
+  useEffect(() => {
+    if (m.pending === "sending") wasSending.current = true;
+    else if (!m.pending && wasSending.current && m.ct) { wasSending.current = false; setSealed(true); const t = setTimeout(() => setSealed(false), 1400); return () => clearTimeout(t); }
+  }, [m.pending]);
 
   if (m.kind === "system") {
     return html`<div class="msg system" id=${"m-" + m.id}>
@@ -274,33 +285,37 @@ function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
     if (await confirmAction({ title: "Delete message?", text: "It's removed for everyone in this chat.", confirm: "Delete", danger: true })) run(() => deleteMessage(c.id, m.id));
   };
 
-  return html`<article class=${"msg" + (head ? " head" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "") + (editing ? " editing" : "") + (sel ? " sel" : "")} id=${"m-" + m.id}
-      aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,textarea,input")) setSel(!sel); }}>
+  const group = c.kind !== "dm";
+  const text = m.body && !editing && !m.locked;
+  return html`<article class=${"msg " + (mine ? "mine" : "theirs") + (head ? " head" : "") + (tail ? " tail" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "")
+      + (editing ? " editing" : "") + (sel ? " sel" : "") + (sealed ? " sealed" : "") + (group ? " in-group" : "")} id=${"m-" + m.id}
+      aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,audio,textarea,input")) setSel(!sel); }}>
+    ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
+      <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
-      <${Icon} name="reply" size=${14}/>${parent ? html`<${Avatar} user=${s.users[parent.author_id]} size=${16}/><b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || mediaName(parent.media_kind)}</span>`
+      <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || mediaName(parent.media_kind)}</span>`
         : html`<span class="muted">Original message isn't loaded</span>`}</button>`}
     <div class="msg-row">
-      <div class="gutter">${head ? html`<${Avatar} user=${author} size=${40} onClick=${() => openProfile(m.author_id)} decorative/>`
-        : html`<time class="side-time" datetime=${m.created_at} title=${time}>${clock(Date.parse(m.created_at))}</time>`}</div>
+      ${!mine && group && html`<div class="gutter">${tail && html`<${Avatar} user=${author} size=${28} onClick=${() => openProfile(m.author_id)} decorative/>`}</div>`}
       <div class="msg-main">
-        ${head && html`<p class="msg-meta"><button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>
-          <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
+        ${m.media_kind && html`<${Attachment} m=${m}/>`}
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
-          : m.locked ? html`<p class="body locked"><${Icon} name="lock" size=${15}/>${m.locked === "broken"
+          : m.locked ? html`<p class="bubble body locked"><${Icon} name="lock" size=${15}/>${m.locked === "broken"
             ? "This message couldn't be decrypted. It may have been changed on the way."
             : "Encrypted message. This device doesn't have its key yet: it arrives when someone in this chat opens 4dm."}</p>`
-          : m.body && html`<p class="body">${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}</p>`}
+          : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4dm doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
-        ${m.media_kind ? html`<${Attachment} m=${m}/>` : !m.pending && !editing && m.body && html`<${LinkPreview} body=${m.body}/>`}
+        ${!m.media_kind && !m.pending && text && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
         ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
-          <button class="link" onClick=${() => retrySend(c.id, m.id)}>Retry</button> · <button class="link" onClick=${() => discard(c.id, m.id)}>Delete</button></p>`}
+          <button class="link" onClick=${() => retrySend(c.id, m.id)}>Retry</button> or <button class="link" onClick=${() => discard(c.id, m.id)}>delete</button></p>`}
         ${reacts.length > 0 && html`<div class="reactions">${reacts.map((r) => html`<button class=${"reaction" + (r.mine ? " mine" : "")} aria-pressed=${String(r.mine)}
             title=${r.users.map((id) => displayName(s.users[id])).join(", ")} aria-label=${`${r.emoji} ${r.count}, ${r.mine ? "remove your reaction" : "react"}`}
             onClick=${() => react(r.emoji)}><span>${r.emoji}</span>${r.count}</button>`)}
           <button class="reaction add" onClick=${() => setPalette(!palette)} aria-label="Add reaction"><${Icon} name="smile" size=${16}/></button></div>`}
         ${palette && html`<${Palette} onPick=${react} onClose=${() => setPalette(false)}/>`}
         ${seen && html`<p class="seen"><${Icon} name="check" size=${14}/>Seen</p>`}
+        ${m.pending === "sending" && !m.media_kind && html`<p class="sealing"><${Icon} name="seal" size=${13}/>Sealing</p>`}
       </div>
       ${!m.pending && !editing && html`<div class="tools" role="toolbar" aria-label="Message actions">
         ${QUICK.slice(0, 3).map((e) => html`<button onClick=${() => react(e)} aria-label=${`React with ${e}`} title=${`React ${e}`}>${e}</button>`)}

@@ -1,7 +1,7 @@
 // 4dm's data layer. Accounts, chats and live updates come from Supabase (4leaf's project, dm_* tables);
 // attachments go straight from the browser to Cloudinary through the dm-media function.
 // Screens read state with useStore() and change things only through `store.*`.
-import { takeHandoff } from "./leaf.js";
+import { takeHandoff, fetchOldKeys } from "./leaf.js";
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
@@ -130,6 +130,7 @@ async function load(user) {
     if (seq !== loadSeq) return;
     await Promise.all(Object.values(S.convos).map(revealLast)); // the chat list's encrypted last messages
     S.status = "ready"; S.error = null;
+    if (Object.values(S.convos).some((c) => c.last_locked === "waiting")) fetchOldKeys();
     subscribe();
     joinOnline();
     sweep();
@@ -157,14 +158,28 @@ function saveSnapshot() {
     return [id, c.last_ct ? rest : { ...rest, last_body }]; // only text that was never encrypted is kept as text
   }));
   try { localStorage.setItem(SNAP, JSON.stringify({ v: 1, uid: S.user.id, ...Object.fromEntries(SNAPPED.map((k) => [k, S[k]])), convos })); } catch {}
+  // The newest messages of chats you opened, as the server sends them: encrypted text stays encrypted.
+  const msgs = {};
+  for (const [cid, box] of Object.entries(S.msgs)) {
+    msgs[cid] = box.list.filter((m) => !m.pending).slice(-40).map((m) => {
+      const { locked, fresh, localURL, progress, error, pending, _file, _uploaded, ...row } = m;
+      return m.ct ? { ...row, body: null } : row;
+    });
+  }
+  try { localStorage.setItem(SNAP + ":msgs", JSON.stringify({ uid: S.user.id, msgs })); } catch {}
 }
+let savedMsgs = {};
 function readSnapshot(uid) {
+  try {
+    const m = JSON.parse(localStorage.getItem(SNAP + ":msgs") || "null");
+    savedMsgs = m?.uid === uid ? m.msgs || {} : {};
+  } catch { savedMsgs = {}; }
   try {
     const { v, uid: who, ...snap } = JSON.parse(localStorage.getItem(SNAP) || "null") || {};
     return v === 1 && who === uid ? snap : null;
   } catch { return null; }
 }
-function forgetSnapshot() { try { localStorage.removeItem(SNAP); } catch {} }
+function forgetSnapshot() { savedMsgs = {}; try { localStorage.removeItem(SNAP); localStorage.removeItem(SNAP + ":msgs"); } catch {} }
 addEventListener("pagehide", saveSnapshot);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveSnapshot(); });
 export const retry = () => load(S.user);
@@ -396,7 +411,11 @@ function put(cid, rows) {
 
 export function openChat(cid) {
   S.openCid = cid;
-  if (!S.msgs[cid]) loadMessages(cid);
+  if (!S.msgs[cid] && savedMsgs[cid]?.length) { // show what this device last saw (kept encrypted), then refresh
+    S.msgs[cid] = { list: savedMsgs[cid].map((m) => ({ ...m })), more: true, loading: false, error: null };
+    Promise.all(S.msgs[cid].list.map(reveal)).then(notify);
+  }
+  loadMessages(cid);
   joinTyping(cid);
   markRead(cid);
 }
@@ -418,6 +437,7 @@ export async function loadMessages(cid, older = false) {
   await Promise.all(data.map(reveal));
   put(cid, data);
   box.more = data.length === PAGE;
+  if (data.some((m) => m.locked === "waiting")) fetchOldKeys();
   await Promise.all([loadReactions(data.map((m) => m.id)), needUsers(data.map((m) => m.author_id))]);
   notify();
 }
@@ -503,6 +523,7 @@ async function deliver(cid, m) {
     put(cid, [m]);
     const c = S.convos[cid];
     if (c && data.created_at >= c.last_message_at) Object.assign(c, lastFields(m), { last_message_at: data.created_at });
+    scheduleFill(); // any device in this chat still missing the key gets it from this one
   } catch (e) {
     m.pending = "failed"; m.error = errText(e);
   }

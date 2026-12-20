@@ -223,7 +223,7 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
   return html`<div class="messages-wrap">
     <div class="messages" ref=${scroller} onScroll=${onScroll} role="log" aria-label=${`Messages in ${title}`} aria-live="polite" aria-relevant="additions" tabindex="0">
       <div ref=${top} class="sentinel"/>
-      ${box?.loading && (list.length ? html`<div class="loading-more"><span class="spinner sm"/>Loading messages…</div>`
+      ${box?.loading && (list.length ? html`<div class="loading-more">Loading earlier messages</div>`
         : html`<div class="skeleton" aria-busy="true" aria-label="Loading messages">${[70, 45, 85, 30, 60].map((w, i) => html`<div class="sk-row" key=${i}><i class="sk-av"/><span><i style=${`width:${Math.round(w * 0.4)}%`}/><i style=${`width:${w}%`}/></span></div>`)}</div>`)}
       ${box?.error && html`<div class="load-error" role="alert"><${Icon} name="alert" size=${18}/>${box.error}
         <button class="btn btn-ghost sm" onClick=${() => loadMessages(c.id, list.length > 0)}>Try again</button></div>`}
@@ -234,6 +234,8 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
         <${Message} key=${m.id} m=${m} head=${head} tail=${!rows[i + 1] || rows[i + 1].head || rows[i + 1].day || rows[i + 1].m.id === newId}
           c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump} seen=${m.id === seenId}/>`)}
     </div>
+    ${list.some((m) => m.locked === "waiting") && html`<p class="locked-note" role="note"><${Icon} name="lock" size=${14}/>
+      Some messages are waiting for their key. They unlock by themselves as soon as a device that has it (yours or someone's in this chat) opens 4dm.</p>`}
     ${unseenBelow && html`<button class="new-below" onClick=${() => { scroller.current.scrollTop = scroller.current.scrollHeight; setUnseenBelow(false); }}>New messages <${Icon} name="next" size=${14}/></button>`}
     <div class="typing" aria-live="polite">${typers.length > 0 && html`<span class="dots" aria-hidden="true"><i/><i/><i/></span>${typingText(typers)}`}</div>
   </div>`;
@@ -300,9 +302,8 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
       <div class="msg-main">
         ${m.media_kind && html`<${Attachment} m=${m}/>`}
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
-          : m.locked ? html`<p class="bubble body locked"><${Icon} name="lock" size=${15}/>${m.locked === "broken"
-            ? "This message couldn't be decrypted. It may have been changed on the way."
-            : "Encrypted message. This device doesn't have its key yet: it arrives when someone in this chat opens 4dm (opening the old 4dm.pages.dev app once counts too)."}</p>`
+          : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens 4dm."}>
+            <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
           : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4dm doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
         ${!m.media_kind && !m.pending && text && html`<${LinkPreview} body=${m.body}/>`}

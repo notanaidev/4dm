@@ -248,7 +248,7 @@ export function JoinPage({ code }) {
     setBusy(false);
     if (tid) { toast(`You joined ${p.name}`); go("#/t/" + tid); }
   };
-  if (p === undefined) return html`<section class="page center-page" aria-busy="true"><span class="spinner" aria-label="Loading invite"/></section>`;
+  if (p === undefined) return html`<section class="page" aria-busy="true"/>`;
   if (!p) return html`<section class="page"><${Empty} icon="link" title="This invite doesn't work" text="It may have been reset or the topic deleted. Ask for a new link.">
     <button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`;
   return html`<section class="page center-page">

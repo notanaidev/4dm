@@ -835,3 +835,17 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .netbar.update svg { color: var(--sun); }
 .netbar.update .btn { height: 28px; margin-left: 6px; }
 .moved h1 { font: 700 26px/1.15 var(--display); letter-spacing: -.02em; text-align: center; }
+.body.locked { align-items: center; font-style: normal; font-size: 13.5px; }
+.locked-note { display: flex; align-items: center; gap: 8px; margin: 0 16px 6px; padding: 8px 14px; border-radius: 14px; background: var(--raise); color: var(--muted); font-size: 13px; }
+.locked-note svg { flex: none; color: var(--sun); }
+
+/* Starting up: 4dm's frame with quiet placeholder rows (no spinner, no shimmer) */
+.boot .side-wrap { min-height: 0; }
+.boot-row { display: flex; align-items: center; gap: 12px; padding: 10px; }
+.boot-row i { width: 40px; height: 40px; border-radius: 50%; background: var(--raise-2); flex: none; }
+.boot-row span { flex: 1; display: grid; gap: 8px; }
+.boot-row b { display: block; height: 10px; border-radius: 5px; background: var(--raise-2); width: 60%; }
+.boot-row b + b { width: 85%; background: var(--raise); }
+.boot .find { pointer-events: none; }
+.sk-av, .sk-row span i { animation: none; } /* message placeholders stay still too */
+@media (max-width: 859px) { .boot .side-wrap { height: 100%; } }

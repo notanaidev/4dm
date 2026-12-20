@@ -1,7 +1,7 @@
 // App frame: picks the screen for the account's state, then lays out the chat list beside the page.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S, chats, takeHandoffResult } from "../store.js";
-import { useRoute, go } from "../router.js";
+import { useRoute, go, parse } from "../router.js";
 import { Toasts, ConfirmHost, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { AuthScreen, SetupScreen, ResetPassword, Logo } from "./auth.js";
@@ -49,7 +49,7 @@ export function App() {
   }, [s.status]);
 
   let screen;
-  if (s.status === "loading") screen = html`<main class="splash" aria-busy="true"><${Logo} big/><span class="spinner" aria-label="Loading"/></main>`;
+  if (s.status === "loading") screen = html`<${Starting}/>`;
   else if (s.status === "error") screen = html`<main class="splash">
       <${Logo} big/><p class="splash-msg" role="alert">${s.error}</p>
       <div class="row-btns"><button class="btn btn-sun" onClick=${retry}>Try again</button>
@@ -68,21 +68,38 @@ export function App() {
 function Moved() {
   const s = useStore();
   const [done, setDone] = useState(false);
+  // "#/handover?back=#/c/…": sent here by 4dm inside 4leaf to pick up keys; go back to where it was.
+  const back = parse().name === "handover" && /^#\/[\w\-/]*$/.test(parse().query.back || "") ? parse().query.back : "";
+  const target = HOME + back, quick = !!back;
   useEffect(() => {
-    if (s.status === "signedOut" || s.status === "needsProfile") return location.replace(HOME);
-    const t = setTimeout(() => location.replace(HOME), 15000); // no device here (or it can't load): go anyway
+    if (s.status === "signedOut" || s.status === "needsProfile" || s.status === "error") return location.replace(target); // no keys here
+    const t = setTimeout(() => location.replace(target), quick ? 8000 : 15000); // the keys can't load here: go anyway
     return () => clearTimeout(t);
   }, [s.status]);
-  useEffect(() => { // this device's keys are loaded: hand them over, then go
+  useEffect(() => { // this device's keys are loaded: hand them to your other devices, then go
     if (!s.device) return;
-    (async () => { await deviceReady(); await fill().catch(() => {}); setDone(true); setTimeout(() => location.replace(HOME), 1500); })();
+    (async () => { await deviceReady(); await fill().catch(() => {}); setDone(true); setTimeout(() => location.replace(target), quick ? 0 : 1500); })();
   }, [s.device?.id]);
   return html`<main class="splash moved">
     <span class="lock-seal" aria-hidden="true"><${Icon} name="seal" size=${72}/></span>
-    <h1>4dm lives inside 4leaf now</h1>
-    <p class="splash-msg" role="status">${done ? "Your messages' keys are handed over. Taking you there…" : "Handing your messages' keys over to your new 4dm. One moment…"}</p>
-    <a class="btn btn-sun" href=${HOME}>Open 4dm in 4leaf</a>
+    <h1>${quick ? "Unlocking your messages" : "4dm lives inside 4leaf now"}</h1>
+    <p class="splash-msg" role="status">${quick ? "Getting their keys from this device. Back in a moment."
+      : done ? "Your messages' keys are handed over. Taking you there…" : "Handing your messages' keys over to your new 4dm. One moment…"}</p>
+    ${!quick && html`<a class="btn btn-sun" href=${target}>Open 4dm in 4leaf</a>`}
   </main>`;
+}
+
+/** The first moments, before anything is saved on this device: 4dm's own frame, quietly, instead of a spinner. */
+function Starting() {
+  return html`<div class="layout boot" aria-busy="true" aria-label="Opening 4dm">
+    <div class="side-wrap">
+      <div class="rail"><span class="rail-item leaf"><span class="topic-badge leaf"><${Icon} name="clover" size=${26}/></span></span>
+        <span class="rail-item"><span class="topic-badge home"><${Icon} name="chat" size=${24}/></span></span></div>
+      <div class="sidebar"><div class="side-top"><div class="side-title"><${Logo}/></div><div class="find"><${Icon} name="search" size=${16}/>Find or start a chat</div></div>
+        <div class="side-scroll">${[0, 1, 2, 3].map((i) => html`<div class="boot-row" key=${i}><i/><span><b/><b/></span></div>`)}</div></div>
+    </div>
+    <main class="main desktop-only"/>
+  </div>`;
 }
 
 function useMedia(q) {
@@ -123,9 +140,9 @@ function Layout({ route }) {
   </div>`;
   const page = name === "c" && route.param ? html`<${ChatPage} key=${route.param} cid=${route.param}/>`
     : name === "join" && route.param ? html`<${JoinPage} key=${route.param} code=${route.param}/>`
-    : name === "t" ? (s.topics[route.param] ? html`<section class="page center-page"><span class="spinner" aria-label="Loading"/></section>`
+    : name === "t" ? (s.topics[route.param] ? html`<section class="page"/>`
       : html`<section class="page"><${Empty} icon="chat" title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
-    : name === "u" ? html`<section class="page center-page"><span class="spinner" aria-label="Opening chat"/></section>`
+    : name === "u" ? html`<section class="page"/>`
     : name === "settings" ? html`<${SettingsPage}/>`
     : name === "safety" ? html`<${SafetyPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;
@@ -143,6 +160,6 @@ function NetBar() {
   if (update && !s.call) return html`<div class="netbar update" role="status"><${Icon} name="seal" size=${16}/>A new version of 4dm is ready.
     <button class="btn btn-sun sm" onClick=${() => location.reload()}>Reload</button></div>`;
   if (!s.online) return html`<div class="netbar" role="status"><${Icon} name="alert" size=${16}/>You're offline. Messages you send now won't go through until you reconnect.</div>`;
-  if (s.live === "down") return html`<div class="netbar" role="status"><span class="spinner sm"/>Reconnecting…</div>`;
+  if (s.live === "down") return html`<div class="netbar" role="status"><${Icon} name="alert" size=${16}/>Reconnecting…</div>`;
   return null;
 }

@@ -6,12 +6,20 @@
 // 4leaf asks the dm-handoff function for a one-time code (it proves who you are with your 4leaf session), then opens
 // 4dm at #/handoff/<code>?u=<your id>&to=<4dm route>&r=<4leaf route>. 4dm swaps the code for a sign-in once: the code
 // works one time, for one minute, and never reaches a server in the address (it's after the #).
-import { sb, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
+import { S, sb, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 
 export const LEAF = "https://4leaf.pages.dev";
 export const HOME = LEAF + "/dm/"; // where 4dm lives now
 export const OLD_ADDRESS = location.hostname === "4dm.pages.dev";
 const BACK = "4dm:back";
+
+/** Inside 4leaf, with messages waiting for a key: 4dm's old address (4dm.pages.dev) may hold them on this same
+ *  device. Visit it once a session; it hands its keys to this device (see Moved in shell.js) and comes straight back. */
+export function fetchOldKeys() {
+  if (location.hostname !== "4leaf.pages.dev" || !S.device) return; // the keys need this device registered first
+  try { if (sessionStorage.getItem("4dm:handover")) return; sessionStorage.setItem("4dm:handover", "1"); } catch { return; }
+  location.replace(`https://4dm.pages.dev/#/handover?back=${encodeURIComponent(location.hash || "#/")}`);
+}
 
 /** Where "Back to 4leaf" goes: the 4leaf page you came from, or 4leaf's home. */
 export function leafURL() {

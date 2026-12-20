@@ -3,9 +3,10 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useStore, dmOther, S } from "../store.js";
 import { go } from "../router.js";
-import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare } from "../call.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
+import { BOARD } from "../ui/sound.js";
 import { convoTitle, displayName } from "../lib/format.js";
 
 export const callExpanded = signal(true); // phones: full-screen call, or folded down to a bar
@@ -46,12 +47,13 @@ const duration = (since) => {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
 };
 
-function Media({ stream, video, muted, mirror }) {
+function Media({ stream, video, muted, mirror, volume = 1 }) {
   const ref = useRef();
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (el.srcObject !== stream) el.srcObject = stream;
+    if (!video) el.volume = volume;
     el.play?.().catch(() => {});
   });
   return video
@@ -59,13 +61,39 @@ function Media({ stream, video, muted, mirror }) {
     : html`<audio ref=${ref} autoplay muted=${muted}/>`;
 }
 
-function Tile({ user, stream, cam, mic, me, state, mirror, screen, info }) {
+function Tile({ user, stream, cam, mic, me, state, mirror, screen, info, speaking, board }) {
   const showVideo = (cam || screen) && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
   const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : screen ? "sharing screen" : "";
-  return html`<figure class=${"tile" + (showVideo ? " has-video" : "") + (screen && showVideo ? " screen" : "")}>
+  return html`<figure class=${"tile" + (showVideo ? " has-video" : "") + (screen && showVideo ? " screen" : "") + (speaking ? " speaking" : "")}>
     ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror && !screen}/>` : html`<${Avatar} user=${user} size=${72}/>`}
-    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}${info && html`<span class="tile-note"> (${info})</span>`}</figcaption>
+    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}${info && html`<span class="tile-note"> (${info})</span>`}${speaking && html`<span class="sr-only">, talking</span>`}</figcaption>
+    ${!me && user && html`<${Volume} user=${user}/>`}
+    ${board && html`<span class="tile-board" aria-hidden="true">${board}</span>`}
   </figure>`;
+}
+
+/** Short sounds everyone in the call hears. */
+function Soundboard() {
+  const [wait, setWait] = useState(false);
+  const fire = (id) => { if (!sendBoard(id)) { setWait(true); setTimeout(() => setWait(false), 1200); } };
+  return html`<details class="board">
+    <summary class="round" aria-label="Soundboard" title="Soundboard"><${Icon} name="soundboard" size=${22}/></summary>
+    <div class="board-pop" role="group" aria-label="Play a sound for everyone">
+      ${BOARD.map((b) => html`<button key=${b.id} onClick=${() => fire(b.id)}><span aria-hidden="true">${b.emoji}</span>${b.label}</button>`)}
+      <p class="board-note" role="status">${wait ? "Wait a moment between sounds" : "Everyone in the call hears these"}</p>
+    </div>
+  </details>`;
+}
+
+/** How loud someone is for you: a slider behind a speaker button on their tile. */
+function Volume({ user }) {
+  const v = volumeOf(user.id), name = displayName(user);
+  return html`<details class="tile-vol">
+    <summary aria-label=${`Volume for ${name}`} title="Volume"><${Icon} name=${v === 0 ? "speakerOff" : "speaker"} size=${16}/></summary>
+    <label class="tile-vol-pop"><span class="sr-only">Volume for ${name}</span>
+      <input type="range" min="0" max="100" step="5" value=${Math.round(v * 100)} onInput=${(e) => setVolume(user.id, e.target.value / 100)}/>
+      <output aria-hidden="true">${Math.round(v * 100)}%</output></label>
+  </details>`;
 }
 
 /** The call itself, shown at the top of its chat. */
@@ -87,10 +115,10 @@ export function CallStage({ c }) {
       <span class="call-status" role="status">${status}</span>
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1} data-screen=${call.screen || peers.some(([, p]) => p.screen) ? "" : undefined}>
-      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state}/>`)}
-      <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} me mirror=${call.facing === "user"}/>
+      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board}/>`)}
+      <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
     </div>`}
-    ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream}/>`)}
+    ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream} volume=${volumeOf(uid)}/>`)}
     <${Controls} call=${call}/>
   </section>`;
 }
@@ -106,6 +134,7 @@ function Controls({ call, small }) {
     ${call.upright && html`<button class="round" onClick=${turnShare} aria-label="Turn your shared screen a quarter turn" title="Turn shared screen"><${Icon} name="refresh" size=${sz}/></button>`}
     ${canShare() && html`<button class=${"round" + (call.screen ? " on" : "")} onClick=${toggleShare} aria-pressed=${String(!!call.screen)}
       aria-label=${call.screen ? "Stop sharing your screen" : "Share your screen"} title=${call.screen ? "Stop sharing" : "Share screen"}><${Icon} name="screen" size=${sz} fill=${!!call.screen}/></button>`}`}
+    ${!small && html`<${Soundboard}/>`}
     <button class="round hang" onClick=${() => hangUp()} aria-label="Leave call" title="Leave call"><${Icon} name="hangup" size=${sz}/></button>
   </div>`;
 }

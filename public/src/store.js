@@ -33,6 +33,8 @@ const blank = () => ({
   reads: {}, // conversation id -> { user id: when they last read it }
   previews: {}, // link -> { title, description, site, image } | null, or "loading"
   statuses: {}, // user id -> { emoji, label, expires_at }: how they feel right now
+  extras: {}, // user id -> 4dm profile extras { banner_path, accent, links, activity_kind, activity_text }
+  notes: {}, // user id -> your private note about them ("" for none), once loaded
 });
 export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
 export const recovery = signal(false); // opened a password reset link
@@ -95,7 +97,7 @@ async function load(user) {
     if (seq !== loadSeq) return;
     if (!me) { S.status = "needsProfile"; return notify(); }
     S.me = me; S.users[me.id] = me;
-    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls()]);
+    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), needExtras([me.id])]);
     if (seq !== loadSeq) return;
     S.status = "ready";
     subscribe();
@@ -130,7 +132,8 @@ async function needUsers(ids) {
   missing.forEach((id) => asking.add(id));
   try {
     for (let i = 0; i < missing.length; i += 100) {
-      const { data } = await sb.from("profiles").select(PROFILE).in("id", missing.slice(i, i + 100));
+      const ids = missing.slice(i, i + 100);
+      const [{ data }] = await Promise.all([sb.from("profiles").select(PROFILE).in("id", ids), needExtras(ids)]);
       (data || []).forEach((p) => { S.users[p.id] = p; });
     }
   } finally { missing.forEach((id) => asking.delete(id)); notify(); }
@@ -524,6 +527,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_calls" }, onCall)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topics" }, onTopic)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_members" }, onTopicMember)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_profiles" }, ({ new: n }) => { if (n?.user_id && S.users[n.user_id]) { S.extras[n.user_id] = n; notify(); } })
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_status" }, ({ new: n }) => { if (n?.user_id) { S.statuses[n.user_id] = n; notify(); } })
     .subscribe((status) => {
       if (status === "SUBSCRIBED") {
@@ -711,6 +715,43 @@ export async function clearStatus() {
   const { error } = await sb.from("dm_status").update({ expires_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("user_id", S.user.id);
   if (error) throw error;
   delete S.statuses[S.user.id]; notify();
+}
+
+// ---------- Profile extras and private notes ----------
+const EXTRAS = "user_id,banner_path,accent,links,activity_kind,activity_text";
+async function needExtras(ids) {
+  const { data } = await sb.from("dm_profiles").select(EXTRAS).in("user_id", ids);
+  (data || []).forEach((x) => { S.extras[x.user_id] = x; });
+}
+/** Save some of your profile extras (banner, accent, links, activity). */
+export async function saveExtras(patch) {
+  const now = S.extras[S.user.id] || {};
+  const row = { user_id: S.user.id, banner_path: null, accent: null, links: [], activity_kind: null, activity_text: null, ...now, ...patch, updated_at: new Date().toISOString() };
+  const { data, error } = await sb.from("dm_profiles").upsert(row).select(EXTRAS).single();
+  if (error) throw new Error(errText(error));
+  S.extras[S.user.id] = data; notify();
+}
+/** Upload a picture and make it your banner. */
+export async function setBanner(file) {
+  if (!/^image\/(gif|png|jpeg|webp)$/.test(file.type)) throw new Error("Banners must be GIF, PNG, JPG or WebP pictures.");
+  const up = await uploadFile(file, () => {});
+  try { await saveExtras({ banner_path: up.path }); }
+  catch (e) { media({ action: "cancel", path: up.path, kind: "image" }).catch(() => {}); throw e; }
+}
+export async function loadNote(id) {
+  if (id in S.notes) return;
+  S.notes[id] = "";
+  const { data } = await sb.from("dm_notes").select("body").eq("about_id", id).maybeSingle();
+  S.notes[id] = data?.body || ""; notify();
+}
+/** Your private note about someone; an empty note is deleted. */
+export async function saveNote(id, body) {
+  body = body.trim().slice(0, 500);
+  const { error } = body
+    ? await sb.from("dm_notes").upsert({ owner_id: S.user.id, about_id: id, body, updated_at: new Date().toISOString() })
+    : await sb.from("dm_notes").delete().eq("about_id", id);
+  if (error) throw new Error(errText(error));
+  S.notes[id] = body; notify();
 }
 
 // ---------- Link previews ----------

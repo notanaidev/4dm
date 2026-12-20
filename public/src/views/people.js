@@ -1,11 +1,11 @@
 // Dialogs about people: someone's profile, picking friends (new DM, new group, add to group),
 // and the quick switcher ("Find or start a chat").
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { useStore, friends, chats, convoList, isOnline, statusOf } from "../store.js";
+import { useStore, friends, chats, convoList, isOnline, statusOf, loadNote, saveNote } from "../store.js";
 import { go } from "../router.js";
 import { Sheet, Avatar, signal, toast, confirmAction, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { displayName, convoTitle } from "../lib/format.js";
+import { displayName, convoTitle, bannerURL, siteName, ACTIVITY } from "../lib/format.js";
 import { ConvoIcon } from "./sidebar.js";
 import { Mood, openStatus } from "./status.js";
 
@@ -30,17 +30,22 @@ export function ProfileHost() {
   const [busy, setBusy] = useState(false);
   if (!id) return null;
   const u = s.users[id], me = id === s.user.id, rel = s.rel[id], blocked = s.blocked[id];
+  const x = (!blocked && s.extras[id]) || {};
   const close = () => profileSig.set(null);
   const act = (fn) => async () => { setBusy(true); await run(fn); setBusy(false); };
   return html`<${Sheet} title=${displayName(u)} onClose=${close} small>
-    <div class="profile">
+    <div class="profile" style=${x.accent ? `--pc:${x.accent}` : ""}>
+      <div class="profile-banner" aria-hidden="true">${x.banner_path && html`<img src=${bannerURL(x.banner_path)} alt=""/>`}</div>
       <${Avatar} user=${u} size=${88} online=${isOnline(id)}/>
       <h3>${displayName(u)}</h3><p class="handle">@${u?.username}${isOnline(id) ? " · Online" : ""}</p>
       ${!blocked && html`<p class="profile-mood"><${Mood} id=${id} full/></p>`}
       ${me && html`<button class="btn btn-ghost sm" onClick=${() => { close(); openStatus(); }}>${statusOf(id) ? "Change status" : "Set a status"}</button>`}
+      ${x.activity_kind && html`<p class="activity"><${Icon} name=${x.activity_kind === "listening" ? "music" : "game"} size=${16}/>${ACTIVITY[x.activity_kind]} <b>${x.activity_text}</b></p>`}
       ${u?.bio && html`<p class="bio">${u.bio}</p>`}
+      ${x.links?.length > 0 && html`<ul class="profile-links">${x.links.map((l) => html`<li key=${l}><a href=${l} target="_blank" rel="noopener noreferrer nofollow"><${Icon} name="link" size=${14}/>${siteName(l)}</a></li>`)}</ul>`}
       ${rel?.state === "friend" && html`<p class="since"><${Icon} name="check" size=${14}/>Friends</p>`}
     </div>
+    ${!me && !blocked && html`<${Note} id=${id}/>`}
     ${me ? html`<button class="btn btn-ghost btn-block" onClick=${() => { close(); go("#/settings"); }}>Edit profile</button>`
     : html`<div class="stack">
       ${!blocked && html`<button class="btn btn-sun btn-block" disabled=${busy} onClick=${() => messageUser(id)}><${Icon} name="chat" size=${18}/>Message</button>`}
@@ -56,6 +61,21 @@ export function ProfileHost() {
         })}><${Icon} name="block" size=${18}/>Block</button>`}
     </div>`}
   <//>`;
+}
+
+/** Your private note about someone: only you ever see it. Saved when you leave the box. */
+function Note({ id }) {
+  const s = useStore();
+  useEffect(() => { loadNote(id); }, [id]);
+  const saved = s.notes[id] ?? "";
+  const [text, setText] = useState(null);
+  const value = text ?? saved;
+  const save = () => { if (text !== null && text.trim() !== saved) run(() => saveNote(id, text)); setText(null); };
+  // Closing the profile (Escape, the X) removes the box without a blur: save what was typed then too.
+  const latest = useRef(); latest.current = { text, saved };
+  useEffect(() => () => { const l = latest.current; if (l.text !== null && l.text.trim() !== l.saved) saveNote(id, l.text).catch(() => {}); }, [id]);
+  return html`<label class="note"><span class="note-label"><${Icon} name="note" size=${14}/>Note <span class="muted">· only you can see this</span></span>
+    <textarea class="input" rows="2" maxLength="500" value=${value} placeholder="Add a note" onInput=${(e) => setText(e.target.value)} onBlur=${save}/></label>`;
 }
 
 // ---------- Pick friends ----------

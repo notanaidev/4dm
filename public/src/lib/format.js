@@ -105,3 +105,13 @@ export function usernameProblem(name) {
   if (!/^[a-z0-9_]+$/.test(name)) return "Use lowercase letters, numbers and _ only.";
   return null;
 }
+
+/** A profile banner, cropped to 3:1 around what matters in the picture. */
+export const bannerURL = (path) => `${CLOUD}/image/upload/c_fill,w_1200,h_400,g_auto,f_auto,q_auto/${path}`;
+const SITES = { "instagram.com": "Instagram", "tiktok.com": "TikTok", "youtube.com": "YouTube", "youtu.be": "YouTube", "x.com": "X", "twitter.com": "X",
+  "github.com": "GitHub", "spotify.com": "Spotify", "twitch.tv": "Twitch", "soundcloud.com": "SoundCloud", "pinterest.com": "Pinterest", "4leaf.pages.dev": "4leaf" };
+/** "Instagram" for an Instagram link; otherwise the site's address. */
+export function siteName(url) {
+  try { const h = new URL(url).hostname.replace(/^(www|m|open)\./, ""); return SITES[h] || h; } catch { return url; }
+}
+export const ACTIVITY = { playing: "Playing", listening: "Listening to", watching: "Watching" };

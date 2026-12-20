@@ -4,7 +4,7 @@
 // There is no relay server, so on some networks two people can't reach each other; the tile says so.
 import { S, sb, rpc, notify, hooks, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 import { toast } from "./ui/kit.js";
-import { play, startLoop, stopLoop } from "./ui/sound.js";
+import { play, startLoop, stopLoop, playBoard, BOARD } from "./ui/sound.js";
 
 const ICE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 const RING_FOR = 60_000;
@@ -79,6 +79,7 @@ async function enter(id, cid, video, local, started = false) {
   if (S.calls[cid]?.id !== id) S.calls[cid] = { id, conversation_id: cid, started_by: S.user.id, video, participants: 1,
     answered: !started, created_at: new Date().toISOString(), ended_at: null };
   notify();
+  startMeter();
   if (started && S.convos[cid]?.kind !== "channel") startLoop("ringback"); // topic calls don't ring anyone, so no ringback
   await sb.realtime.setAuth();
   chan = sb.channel(`call:${id}`, { config: { private: true, broadcast: { self: false }, presence: { key: S.user.id } } })
@@ -93,6 +94,7 @@ async function enter(id, cid, video, local, started = false) {
       notify();
     })
     .on("broadcast", { event: "sig" }, ({ payload }) => onSignal(payload))
+    .on("broadcast", { event: "board" }, ({ payload }) => heardBoard(payload?.from, payload?.id))
     .on("broadcast", { event: "state" }, ({ payload }) => {
       if (!payload?.from) return;
       heard[payload.from] = { mic: !!payload.mic, cam: !!payload.cam, screen: !!payload.screen };
@@ -128,7 +130,7 @@ export function hangUp(why) {
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
-  stopLoop("ringback"); play("leave");
+  stopMeter(); stopLoop("ringback"); play("leave");
   if (why) toast(why);
   notify();
 }
@@ -268,6 +270,81 @@ async function setTrack(kind, track) {
   await Promise.all(Object.values(S.call.peers).map((p) => sender(p.pc, kind)?.replaceTrack(track).catch(() => {})));
 }
 const sender = (pc, kind) => pc.getTransceivers().find((t) => t.receiver.track?.kind === kind)?.sender;
+
+// ---------- Soundboard ----------
+const BOARD_GAP = 2000; // one sound per person every 2 s, so nobody can drown the call
+/** Play a soundboard sound for everyone in the call. Returns false while you're waiting for the gap. */
+export function sendBoard(id) {
+  const c = S.call;
+  if (!c || !chan || !BOARD.some((b) => b.id === id) || Date.now() - (c.boardAt || 0) < BOARD_GAP) return false;
+  chan.send({ type: "broadcast", event: "board", payload: { from: S.user.id, id } });
+  showBoard(c, id); playBoard(id);
+  return true;
+}
+function heardBoard(from, id) {
+  const p = S.call?.peers[from], b = BOARD.find((x) => x.id === id);
+  if (!p || !b || Date.now() - (p.boardAt || 0) < BOARD_GAP - 200) return; // also ignores anyone sending faster than the app allows
+  showBoard(p, id); playBoard(id, volumeOf(from));
+}
+// The sound's emoji floats on the tile of whoever played it for a couple of seconds.
+function showBoard(who, id) {
+  who.boardAt = Date.now(); who.board = BOARD.find((b) => b.id === id).emoji;
+  notify();
+  setTimeout(() => { if (Date.now() - who.boardAt >= 2400) { who.board = null; notify(); } }, 2500);
+}
+
+// ---------- Volume per person ----------
+// Remembered on this device. (iPhone and iPad browsers ignore volume set by a page: there it's the phone's volume.)
+let vols = {};
+try { vols = JSON.parse(localStorage.getItem("4dm:volumes") || "{}"); } catch {}
+export const volumeOf = (uid) => vols[uid] ?? 1;
+export function setVolume(uid, v) {
+  vols[uid] = Math.min(1, Math.max(0, v));
+  try { localStorage.setItem("4dm:volumes", JSON.stringify(vols)); } catch {}
+  notify();
+}
+
+// ---------- Who's talking ----------
+// Reads each person's sound level a few times a second; `speaking` stays on for a moment after they go quiet,
+// so the glow doesn't flicker between words.
+// shortcut: keeps one analyser per audio track ever heard in the call; fine for calls of minutes to hours.
+let meter = null;
+const LOUD = 0.015, HOLD = 450;
+function startMeter() {
+  if (meter) return;
+  try { meter = { ctx: new AudioContext(), taps: new Map(), timer: setInterval(listen, 120) }; } catch {}
+}
+function stopMeter() {
+  if (!meter) return;
+  clearInterval(meter.timer); meter.ctx.close().catch(() => {}); meter = null;
+}
+function level(t) {
+  let tap = meter.taps.get(t.id);
+  if (!tap) {
+    const an = meter.ctx.createAnalyser(); an.fftSize = 512;
+    meter.ctx.createMediaStreamSource(new MediaStream([t])).connect(an);
+    tap = { an, buf: new Float32Array(an.fftSize) }; meter.taps.set(t.id, tap);
+  }
+  tap.an.getFloatTimeDomainData(tap.buf);
+  let sum = 0;
+  for (const x of tap.buf) sum += x * x;
+  return Math.sqrt(sum / tap.buf.length);
+}
+function listen() {
+  const c = S.call;
+  if (!c || !meter) return;
+  if (meter.ctx.state === "suspended") meter.ctx.resume().catch(() => {});
+  const now = Date.now();
+  let changed = false;
+  const hear = (who, track, on) => {
+    if (on && track?.readyState === "live" && level(track) > LOUD) who.loudAt = now;
+    const speaking = now - (who.loudAt || 0) < HOLD;
+    if (speaking !== !!who.speaking) { who.speaking = speaking; changed = true; }
+  };
+  for (const p of Object.values(c.peers)) hear(p, p.stream.getAudioTracks()[0], p.mic !== false && p.state === "live");
+  hear(c, c.local.getAudioTracks()[0], c.mic);
+  if (changed) notify();
+}
 
 // ---------- Coming back to the tab ----------
 // Phones pause or stop the camera and microphone while 4dm is in the background, and some browsers pause

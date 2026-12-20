@@ -184,8 +184,14 @@ export async function toggleShare() {
   const c = S.call; if (!c) return;
   if (c.screen) return stopShare(c);
   let stream;
-  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false }); }
-  catch { return; } // they closed the picker
+  try { stream = await getScreen(); }
+  catch (e) {
+    // Cancel in the picker is a NotAllowedError too; "denied by system" means the computer itself blocks it.
+    if (e.name === "NotAllowedError" && !/system/i.test(e.message)) return;
+    return toast(e.name === "NotAllowedError"
+      ? "Your computer is blocking screen sharing. On a Mac: System Settings → Privacy & Security → Screen Recording, turn on your browser, then reopen it."
+      : `Couldn't share your screen: ${e.message || e.name}`, "error");
+  }
   const t = stream.getVideoTracks()[0];
   if (S.call !== c || !t) return stream.getTracks().forEach((x) => x.stop());
   t.contentHint = "detail"; // keep text sharp rather than motion smooth
@@ -194,7 +200,15 @@ export async function toggleShare() {
   await setVideo(t);
   sendState(); notify();
 }
-export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia;
+// Phone browsers either lack screen sharing or fail at it, so the button is for computers only.
+export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia && !navigator.userAgentData?.mobile && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+async function getScreen() {
+  try { return await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false }); }
+  catch (e) { // some browsers (Safari) reject settings they don't support: try again with none
+    if (e.name === "TypeError" || e.name === "OverconstrainedError") return navigator.mediaDevices.getDisplayMedia({ video: true });
+    throw e;
+  }
+}
 async function stopShare(c) {
   const t = c.screen;
   c.screen = null; c.screenStream = null;

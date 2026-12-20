@@ -3,7 +3,7 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useStore, dmOther, S } from "../store.js";
 import { go } from "../router.js";
-import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat } from "../call.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat, toggleBlur } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { BOARD } from "../ui/sound.js";
@@ -116,7 +116,7 @@ export function CallStage({ c }) {
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1} data-screen=${call.screen || peers.some(([, p]) => p.screen) ? "" : undefined}>
       ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board} away=${p.away}/>`)}
-      <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
+      <${Tile} user=${s.me} stream=${call.screenStream || call.blur?.stream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
     </div>`}
     ${call.shareLost && html`<div class="share-lost" role="status"><span>Your screen sharing stopped when you left 4dm.</span>
       <button class="btn btn-sun sm" onClick=${toggleShare}><${Icon} name="screen" size=${16}/>Share again</button></div>`}
@@ -132,6 +132,8 @@ function Controls({ call, small }) {
       <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz} fill=${!call.mic}/></button>
     ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>
       <${Icon} name=${call.cam ? "video" : "videoOff"} size=${sz} fill=${!call.cam}/></button>
+    ${call.cam && !call.screen && html`<button class=${"round" + (call.blur ? " on" : "") + (call.blurring ? " busy" : "")} onClick=${toggleBlur} aria-pressed=${String(!!call.blur)}
+      aria-label=${call.blur ? "Stop blurring your background" : "Blur your background"} title=${call.blurring ? "Starting blur…" : call.blur ? "Stop blurring background" : "Blur background"}><${Icon} name="blur" size=${sz}/></button>`}
     ${call.cam && !call.screen && html`<button class="round" onClick=${flipCam} aria-label="Switch camera" title="Switch camera"><${Icon} name="flip" size=${sz}/></button>`}
     ${call.upright && html`<button class="round" onClick=${turnShare} aria-label="Turn your shared screen a quarter turn" title="Turn shared screen"><${Icon} name="refresh" size=${sz}/></button>`}
     ${canShare() && html`<button class=${"round" + (call.screen ? " on" : "")} onClick=${toggleShare} aria-pressed=${String(!!call.screen)}

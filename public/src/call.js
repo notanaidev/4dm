@@ -80,6 +80,7 @@ async function enter(id, cid, video, local, started = false) {
     answered: !started, created_at: new Date().toISOString(), ended_at: null };
   notify();
   startMeter(); mediaSession(true);
+  if (blurPref() && S.call.cam) toggleBlur();
   if (started && S.convos[cid]?.kind !== "channel") startLoop("ringback"); // topic calls don't ring anyone, so no ringback
   await sb.realtime.setAuth();
   chan = sb.channel(`call:${id}`, { config: { private: true, broadcast: { self: false }, presence: { key: S.user.id } } })
@@ -126,7 +127,7 @@ export function hangUp(why) {
   clearInterval(pingTimer); clearTimeout(aloneTimer);
   Object.values(c.peers).forEach((p) => p.pc.close());
   c.local.getTracks().forEach((t) => t.stop());
-  c.screen?.stop(); c.upright?.stop();
+  c.screen?.stop(); c.upright?.stop(); c.blur?.stop();
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
@@ -227,7 +228,7 @@ async function stopShare(c) {
 }
 
 // What goes out in the video slot: your screen while sharing, otherwise your camera if it's on.
-const outVideo = (c) => c.upright?.out || c.screen || (c.cam && c.local.getVideoTracks()[0]) || null;
+const outVideo = (c) => c.upright?.out || c.screen || (c.cam && (c.blur?.out || c.local.getVideoTracks()[0])) || null;
 
 // iPad Safari reports itself as a Mac; touch gives it away.
 const isIPad = () => navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent);
@@ -273,6 +274,68 @@ async function setTrack(kind, track) {
   await Promise.all(Object.values(S.call.peers).map((p) => sender(p.pc, kind)?.replaceTrack(track).catch(() => {})));
 }
 const sender = (pc, kind) => pc.getTransceivers().find((t) => t.receiver.track?.kind === kind)?.sender;
+
+// ---------- Background blur ----------
+// Google's MediaPipe selfie model (bundled in vendor/mediapipe, about 6 MB, fetched the first time blur is turned on)
+// marks which pixels are you; you're drawn sharp over a softened copy of the picture, and that's what gets sent.
+const SEG = "/src/vendor/mediapipe/";
+let segLoad = null;
+function loadSeg() {
+  segLoad ||= new Promise((ok, fail) => {
+    const el = document.createElement("script");
+    el.src = SEG + "selfie_segmentation.js"; el.onload = ok;
+    el.onerror = () => { segLoad = null; fail(new Error("Couldn't load background blur. Check your connection.")); };
+    document.head.append(el);
+  });
+  return segLoad;
+}
+const blurPref = () => { try { return localStorage.getItem("4dm:blur") === "1"; } catch { return false; } };
+const setBlurPref = (on) => { try { localStorage.setItem("4dm:blur", on ? "1" : "0"); } catch {} };
+async function startBlur(c) {
+  await loadSeg();
+  const seg = new window.SelfieSegmentation({ locateFile: (f) => SEG + f });
+  seg.setOptions({ modelSelection: 1, selfieMode: false });
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true;
+  const cv = document.createElement("canvas"), g = cv.getContext("2d");
+  const small = document.createElement("canvas"), sg = small.getContext("2d");
+  seg.onResults((r) => {
+    const w = r.image.width, h = r.image.height;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; small.width = Math.max(1, w >> 4); small.height = Math.max(1, h >> 4); }
+    // Shrinking to 1/16 and stretching back up blurs in every browser (Safari has no canvas blur filter).
+    sg.drawImage(r.image, 0, 0, small.width, small.height);
+    g.save();
+    g.globalCompositeOperation = "copy"; g.drawImage(r.segmentationMask, 0, 0, w, h);
+    g.globalCompositeOperation = "source-in"; g.drawImage(r.image, 0, 0, w, h);
+    g.globalCompositeOperation = "destination-over"; g.imageSmoothingQuality = "high"; g.drawImage(small, 0, 0, w, h);
+    g.restore();
+  });
+  await seg.initialize(); // fails where WebAssembly or WebGL isn't available
+  let cur = null, busy = false, live = true;
+  const timer = setInterval(async () => {
+    const t = c.local.getVideoTracks()[0];
+    if (t && t !== cur) { cur = t; v.srcObject = new MediaStream([t]); v.play().catch(() => {}); } // the camera was switched or restarted
+    if (busy || !live || !t || v.readyState < 2 || !v.videoWidth) return;
+    busy = true;
+    try { await seg.send({ image: v }); } catch {}
+    busy = false;
+  }, 50);
+  const out = cv.captureStream(20).getVideoTracks()[0];
+  return { out, stream: new MediaStream([out]), stop() { live = false; clearInterval(timer); out.stop(); v.srcObject = null; seg.close?.().catch?.(() => {}); } };
+}
+/** Blur what's behind you on camera, or stop. Remembered for your next calls on this device. */
+export async function toggleBlur() {
+  const c = S.call;
+  if (!c || c.blurring) return;
+  if (c.blur) { c.blur.stop(); c.blur = null; setBlurPref(false); await setVideo(outVideo(c)); return notify(); }
+  c.blurring = true; notify();
+  try {
+    const b = await startBlur(c);
+    if (S.call !== c) b.stop();
+    else { c.blur = b; setBlurPref(true); await setVideo(outVideo(c)); }
+  } catch (e) { toast(/blur/.test(e.message) ? e.message : "Background blur doesn't work on this device.", "error"); }
+  c.blurring = false; notify();
+}
 
 // ---------- Floating call window ----------
 /** The first video of someone else in the call, floated over other apps and tabs (Picture-in-Picture). */

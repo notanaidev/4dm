@@ -27,6 +27,15 @@ Live: https://4dm.pages.dev
   requests. Turned on per device in Settings. On iPhone and iPad they only work
   after adding 4dm to the Home Screen (iOS 16.4 or later).
 - **Topics:** Discord-style spaces with several chats each (see below).
+- **In calls:** a green ring on whoever's talking, a volume slider on each person's tile, a soundboard
+  (sounds everyone hears, one per person every 2 s), background blur (Google's MediaPipe selfie model,
+  bundled in `public/src/vendor/mediapipe` and fetched only when first turned on), and a pop-out video window.
+  Leaving the app on iPhone/iPad pauses your mic, camera and screen sharing (Apple does this to every website):
+  others see "away", and coming back restarts what it can and offers "Share again".
+- **Profiles:** a banner, profile colour, up to 5 links, and "Playing / Listening to / Watching", set in
+  Settings (stored in 4dm's own `dm_profiles`, not 4leaf's profiles). Private notes about people, seen only
+  by you. Schema: `supabase/profiles-notes.sql`.
+- **Appearance:** dark, light or match the device; a pick of 4 ringtones; a first-visit tour (replay in Settings).
 - **Statuses:** say how you feel ("🍔 Hungry", "😴 Sleepy", or your own words) for an
   hour, 4 hours, today or this week. Only friends and people you share a chat with see it.
   Schema and rules: `supabase/status.sql`.

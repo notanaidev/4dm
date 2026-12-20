@@ -3,7 +3,7 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useStore, dmOther, S } from "../store.js";
 import { go } from "../router.js";
-import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard } from "../call.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { BOARD } from "../ui/sound.js";
@@ -61,9 +61,9 @@ function Media({ stream, video, muted, mirror, volume = 1 }) {
     : html`<audio ref=${ref} autoplay muted=${muted}/>`;
 }
 
-function Tile({ user, stream, cam, mic, me, state, mirror, screen, info, speaking, board }) {
+function Tile({ user, stream, cam, mic, me, state, mirror, screen, info, speaking, board, away }) {
   const showVideo = (cam || screen) && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
-  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : screen ? "sharing screen" : "";
+  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : away ? "away" : screen ? "sharing screen" : "";
   return html`<figure class=${"tile" + (showVideo ? " has-video" : "") + (screen && showVideo ? " screen" : "") + (speaking ? " speaking" : "")}>
     ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror && !screen}/>` : html`<${Avatar} user=${user} size=${72}/>`}
     <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}${info && html`<span class="tile-note"> (${info})</span>`}${speaking && html`<span class="sr-only">, talking</span>`}</figcaption>
@@ -115,9 +115,11 @@ export function CallStage({ c }) {
       <span class="call-status" role="status">${status}</span>
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1} data-screen=${call.screen || peers.some(([, p]) => p.screen) ? "" : undefined}>
-      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board}/>`)}
+      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board} away=${p.away}/>`)}
       <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
     </div>`}
+    ${call.shareLost && html`<div class="share-lost" role="status"><span>Your screen sharing stopped when you left 4dm.</span>
+      <button class="btn btn-sun sm" onClick=${toggleShare}><${Icon} name="screen" size=${16}/>Share again</button></div>`}
     ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream} volume=${volumeOf(uid)}/>`)}
     <${Controls} call=${call}/>
   </section>`;
@@ -135,6 +137,7 @@ function Controls({ call, small }) {
     ${canShare() && html`<button class=${"round" + (call.screen ? " on" : "")} onClick=${toggleShare} aria-pressed=${String(!!call.screen)}
       aria-label=${call.screen ? "Stop sharing your screen" : "Share your screen"} title=${call.screen ? "Stop sharing" : "Share screen"}><${Icon} name="screen" size=${sz} fill=${!!call.screen}/></button>`}`}
     ${!small && html`<${Soundboard}/>`}
+    ${!small && canFloat() && Object.values(call.peers).some((p) => p.cam || p.screen) && html`<button class="round" onClick=${floatCall} aria-label="Pop out the video" title="Pop out video, to keep watching in other apps"><${Icon} name="popout" size=${sz}/></button>`}
     <button class="round hang" onClick=${() => hangUp()} aria-label="Leave call" title="Leave call"><${Icon} name="hangup" size=${sz}/></button>
   </div>`;
 }

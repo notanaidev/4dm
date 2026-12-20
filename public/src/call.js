@@ -79,7 +79,7 @@ async function enter(id, cid, video, local, started = false) {
   if (S.calls[cid]?.id !== id) S.calls[cid] = { id, conversation_id: cid, started_by: S.user.id, video, participants: 1,
     answered: !started, created_at: new Date().toISOString(), ended_at: null };
   notify();
-  startMeter();
+  startMeter(); mediaSession(true);
   if (started && S.convos[cid]?.kind !== "channel") startLoop("ringback"); // topic calls don't ring anyone, so no ringback
   await sb.realtime.setAuth();
   chan = sb.channel(`call:${id}`, { config: { private: true, broadcast: { self: false }, presence: { key: S.user.id } } })
@@ -97,7 +97,7 @@ async function enter(id, cid, video, local, started = false) {
     .on("broadcast", { event: "board" }, ({ payload }) => heardBoard(payload?.from, payload?.id))
     .on("broadcast", { event: "state" }, ({ payload }) => {
       if (!payload?.from) return;
-      heard[payload.from] = { mic: !!payload.mic, cam: !!payload.cam, screen: !!payload.screen };
+      heard[payload.from] = { mic: !!payload.mic, cam: !!payload.cam, screen: !!payload.screen, away: !!payload.away };
       const p = S.call?.peers[payload.from];
       if (p) { Object.assign(p, heard[payload.from]); notify(); }
     })
@@ -130,7 +130,7 @@ export function hangUp(why) {
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
-  stopMeter(); stopLoop("ringback"); play("leave");
+  stopMeter(); mediaSession(false); stopLoop("ringback"); play("leave");
   if (why) toast(why);
   notify();
 }
@@ -147,7 +147,8 @@ addEventListener("pagehide", () => {
 
 // ---------- Controls ----------
 function sendState() {
-  chan?.send({ type: "broadcast", event: "state", payload: { from: S.user.id, mic: S.call.mic, cam: S.call.cam, screen: !!S.call.screen } });
+  if (S.call) sessionState(S.call);
+  chan?.send({ type: "broadcast", event: "state", payload: { from: S.user.id, mic: S.call.mic, cam: S.call.cam, screen: !!S.call.screen, away: document.visibilityState === "hidden" } });
 }
 export function toggleMic() {
   const c = S.call; if (!c) return;
@@ -185,6 +186,7 @@ export async function flipCam() {
 /** Share your screen instead of your camera (computers only; phone browsers can't). Again to stop. */
 export async function toggleShare() {
   const c = S.call; if (!c) return;
+  c.shareLost = false;
   if (c.screen) return stopShare(c);
   let stream;
   try { stream = await getScreen(); }
@@ -216,6 +218,7 @@ async function getScreen() {
 }
 async function stopShare(c) {
   const t = c.screen;
+  c.shareLost = document.visibilityState === "hidden"; // phones end screen sharing when you leave the app
   c.upright?.stop();
   c.screen = null; c.screenStream = null; c.upright = null;
   t?.stop();
@@ -270,6 +273,31 @@ async function setTrack(kind, track) {
   await Promise.all(Object.values(S.call.peers).map((p) => sender(p.pc, kind)?.replaceTrack(track).catch(() => {})));
 }
 const sender = (pc, kind) => pc.getTransceivers().find((t) => t.receiver.track?.kind === kind)?.sender;
+
+// ---------- Floating call window ----------
+/** The first video of someone else in the call, floated over other apps and tabs (Picture-in-Picture). */
+export async function floatCall() {
+  const c = S.call;
+  const v = [...document.querySelectorAll(".tile video")].find((el) => el.srcObject && el.srcObject !== c?.local && el.srcObject !== c?.screenStream && el.readyState >= 2);
+  if (!v) return false;
+  try { await v.requestPictureInPicture(); return true; } catch { return false; }
+}
+export const canFloat = () => !!document.pictureInPictureEnabled;
+// Chrome on computers floats the call by itself when you switch tabs, and shows mute, camera and leave
+// buttons on the floating window.
+function mediaSession(on) {
+  const ms = navigator.mediaSession;
+  if (!ms) return;
+  const set = (action, fn) => { try { ms.setActionHandler(action, on ? fn : null); } catch {} };
+  set("enterpictureinpicture", floatCall);
+  set("togglemicrophone", toggleMic);
+  set("togglecamera", toggleCam);
+  set("hangup", () => hangUp());
+  if (!on && document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+}
+function sessionState(c) {
+  try { navigator.mediaSession?.setMicrophoneActive?.(c.mic); navigator.mediaSession?.setCameraActive?.(c.cam); } catch {}
+}
 
 // ---------- Soundboard ----------
 const BOARD_GAP = 2000; // one sound per person every 2 s, so nobody can drown the call
@@ -349,13 +377,21 @@ function listen() {
 // ---------- Coming back to the tab ----------
 // Phones pause or stop the camera and microphone while 4dm is in the background, and some browsers pause
 // video playback in hidden tabs. Coming back: restart whatever stopped, and re-render so every video plays again.
+// iPhone and iPad pause a website's microphone, camera and screen sharing whenever you switch away, and no site can
+// stop that. So others are told you're away, and coming back brings everything back that can come back by itself.
 document.addEventListener("visibilitychange", async () => {
   const c = S.call;
-  if (document.visibilityState !== "visible" || !c) return;
+  if (!c) return;
+  sendState(); // "away" while hidden
+  if (document.visibilityState !== "visible") return;
   notify();
   if (!wake || wake.released) try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+  // A track can come back "muted" (no sound or picture arriving) instead of ended; give it a moment, then restart it.
+  await new Promise((r) => setTimeout(r, 800));
+  if (S.call !== c) return;
+  const dead = (t) => !t || t.readyState === "ended" || t.muted;
   const [a] = c.local.getAudioTracks(), [v] = c.local.getVideoTracks();
-  const want = { audio: a?.readyState === "ended" && audio, video: c.cam && (!v || v.readyState === "ended") && cameraConstraints(c.facing) };
+  const want = { audio: dead(a) && audio, video: c.cam && dead(v) && cameraConstraints(c.facing) };
   if (!want.audio && !want.video) return;
   let fresh;
   try { fresh = await navigator.mediaDevices.getUserMedia(want); }

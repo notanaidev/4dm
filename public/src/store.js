@@ -36,12 +36,12 @@ const blank = () => ({
   reactions: {}, // "message|user|emoji" -> reaction row
   typing: {}, // conversation id -> { user id: expires at }
   calls: {}, // conversation id -> the call going on there (dm_calls row)
-  here: {}, // ids of people with 4dm open right now (who chose to show it)
+  here: {}, // ids of people with 4leaf DMs open right now (who chose to show it)
   reads: {}, // conversation id -> { user id: when they last read it }
   previews: {}, // link -> { title, description, site, image } | null, or "loading"
   statuses: {}, // user id -> { emoji, label, expires_at }: how they feel right now
   devices: {}, kver: {}, device: null, encryptionError: null, // encryption: see secure.js
-  extras: {}, // user id -> 4dm profile extras { banner_path, accent, links, activity_kind, activity_text }
+  extras: {}, // user id -> 4leaf DMs profile extras { banner_path, accent, links, activity_kind, activity_text }
   notes: {}, // user id -> your private note about them ("" for none), once loaded
 });
 export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
@@ -76,7 +76,7 @@ export function errText(e) {
 // ---------- Starting up and signing in ----------
 let loadSeq = 0, channel = null;
 export async function boot() {
-  if (!sb) { S.status = "error"; S.error = "4dm couldn't load. Refresh the page."; return notify(); }
+  if (!sb) { S.status = "error"; S.error = "4leaf DMs couldn't load. Refresh the page."; return notify(); }
   addEventListener("online", () => { S.online = true; notify(); });
   addEventListener("offline", () => { S.online = false; notify(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.openCid) markRead(S.openCid, true); });
@@ -789,7 +789,7 @@ export async function clearMyData() {
 }
 
 // ---------- Who's online ----------
-// shortcut: one presence channel for everyone on 4dm; fine for a few hundred people online, split per friend group past that.
+// shortcut: one presence channel for everyone in 4leaf DMs; fine for a few hundred people online, split per friend group past that.
 let onlineChan = null;
 async function joinOnline() {
   if (!S.user) return;
@@ -875,5 +875,5 @@ export function previewFor(url) {
 
 function titleBadge() {
   const n = S.status === "ready" ? unreadTotal() : 0;
-  document.title = (n ? `(${n}) ` : "") + "4dm";
+  document.title = (n ? `(${n}) ` : "") + "4leaf DMs";
 }

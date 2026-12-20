@@ -44,8 +44,8 @@ export const canBiometric = async () => !!window.PublicKeyCredential && await Pu
 export async function makeBiometric() {
   const cred = await navigator.credentials.create({ publicKey: {
     challenge: crypto.getRandomValues(new Uint8Array(32)),
-    rp: { name: "4dm", id: location.hostname },
-    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "4dm app lock", displayName: "4dm app lock" },
+    rp: { name: "4leaf DMs", id: location.hostname },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "4leaf DMs app lock", displayName: "4leaf DMs app lock" },
     pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
     timeout: 60000,
@@ -105,7 +105,7 @@ export function LockScreen() {
   return html`<div class="lock" role="dialog" aria-modal="true" aria-labelledby="lock-h">
     <div class="lock-card">
       <span class="lock-seal" aria-hidden="true"><${Icon} name="seal" size=${84}/></span>
-      <h1 id="lock-h">4dm is locked</h1>
+      <h1 id="lock-h">Your DMs are locked</h1>
       <p class="muted">Your chats are sealed until you unlock.</p>
       ${s.cred && html`<button class="btn btn-sun btn-block" onClick=${bio} disabled=${busy}><${Icon} name="fingerprint" size=${20}/>Unlock with Face ID or Touch ID</button>`}
       ${s.pin && html`<form onSubmit=${submit} class="lock-form">

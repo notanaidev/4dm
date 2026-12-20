@@ -13,7 +13,7 @@ export const encryptionReady = () => !!dev;
 // From here on the database refuses unencrypted text, so unencrypted text after this can't have come from 4dm.
 export const ENCRYPTED_SINCE = "2026-12-20T19:14:00Z";
 export const unencrypted = (m) => m.kind === "text" && m.body && !m.ct && !m.pending && m.created_at > ENCRYPTED_SINCE;
-/** Link previews make 4dm's server open the link, so it learns which links you get. Off unless you turn them on. */
+/** Link previews make 4leaf's server open the link, so it learns which links you get. Off unless you turn them on. */
 export const previewsOn = () => { try { return localStorage.getItem("4dm:previews") === "1"; } catch { return false; } };
 export function setPreviews(on) { try { localStorage.setItem("4dm:previews", on ? "1" : "0"); } catch {} notify(); }
 const k = (cid, ver) => `${cid}:${ver}`;
@@ -232,7 +232,7 @@ async function removedHere() {
   try { await E.forgetDevice(S.user.id); await E.forgetChatKeys(); } catch {}
   dev = null;
   await sb.auth.signOut({ scope: "local" });
-  toast("This device was removed from your 4dm account. Sign in again to use 4dm here.", "error");
+  toast("This device was removed from your 4leaf account. Sign in again to use 4leaf DMs here.", "error");
   throw new Error("This device was removed from your account.");
 }
 

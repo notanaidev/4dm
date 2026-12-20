@@ -1,30 +1,14 @@
 {
-  "name": "4dm",
-  "short_name": "4dm",
-  "description": "Message your friends one-on-one or in group chats.",
+  "name": "4leaf DMs",
+  "short_name": "4leaf DMs",
+  "description": "Private chats and calls with your 4leaf friends.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#0b100d",
   "theme_color": "#0b100d",
   "icons": [
-    {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512-maskable.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "id": "/"
 }

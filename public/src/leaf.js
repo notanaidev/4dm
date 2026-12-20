@@ -9,7 +9,7 @@
 import { S, sb, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 
 export const LEAF = "https://4leaf.pages.dev";
-export const HOME = LEAF + "/dm/"; // where 4dm lives now
+export const HOME = LEAF + "/dm/"; // where 4leaf DMs lives now
 export const OLD_ADDRESS = location.hostname === "4dm.pages.dev";
 const BACK = "4dm:back";
 

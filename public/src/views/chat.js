@@ -305,7 +305,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
           : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens 4dm."}>
             <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
           : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
-        ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4dm doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
+        ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4leaf DMs doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
         ${!m.media_kind && !m.pending && text && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
         ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
@@ -501,7 +501,7 @@ function useRecorder(onDone) {
     if (!window.MediaRecorder) return toast("This browser can't record voice messages.", "error");
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch { return toast("4dm needs your microphone to record. Allow it in your browser's site settings.", "error"); }
+    catch { return toast("4leaf DMs needs your microphone to record. Allow it in your browser's site settings.", "error"); }
     // Chrome, Firefox and Android record WebM/Opus; iPhones record MP4/AAC.
     const type = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
     const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : {});

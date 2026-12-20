@@ -45,7 +45,7 @@ export function App() {
   useEffect(() => {
     if (s.status !== "ready") return;
     if (takeHandoffResult() === "otherAccount")
-      toast(`You're signed in to 4dm as @${S.me?.username}, so 4dm stayed on that account. To switch, sign out in Settings.`);
+      toast(`You're signed in to DMs as @${S.me?.username}, so DMs stayed on that account. To switch, sign out in Settings.`);
   }, [s.status]);
 
   let screen;
@@ -82,16 +82,16 @@ function Moved() {
   }, [s.device?.id]);
   return html`<main class="splash moved">
     <span class="lock-seal" aria-hidden="true"><${Icon} name="seal" size=${72}/></span>
-    <h1>${quick ? "Unlocking your messages" : "4dm lives inside 4leaf now"}</h1>
+    <h1>${quick ? "Unlocking your messages" : "DMs live inside 4leaf now"}</h1>
     <p class="splash-msg" role="status">${quick ? "Getting their keys from this device. Back in a moment."
-      : done ? "Your messages' keys are handed over. Taking you there…" : "Handing your messages' keys over to your new 4dm. One moment…"}</p>
-    ${!quick && html`<a class="btn btn-sun" href=${target}>Open 4dm in 4leaf</a>`}
+      : done ? "Your messages' keys are handed over. Taking you there…" : "Handing your messages' keys over to 4leaf DMs. One moment…"}</p>
+    ${!quick && html`<a class="btn btn-sun" href=${target}>Open DMs in 4leaf</a>`}
   </main>`;
 }
 
 /** The first moments, before anything is saved on this device: 4dm's own frame, quietly, instead of a spinner. */
 function Starting() {
-  return html`<div class="layout boot" aria-busy="true" aria-label="Opening 4dm">
+  return html`<div class="layout boot" aria-busy="true" aria-label="Opening 4leaf DMs">
     <div class="side-wrap">
       <div class="rail"><span class="rail-item leaf"><span class="topic-badge leaf"><${Icon} name="clover" size=${26}/></span></span>
         <span class="rail-item"><span class="topic-badge home"><${Icon} name="chat" size=${24}/></span></span></div>
@@ -157,7 +157,7 @@ function Layout({ route }) {
 function NetBar() {
   const s = useStore();
   const update = updateReady.use();
-  if (update && !s.call) return html`<div class="netbar update" role="status"><${Icon} name="seal" size=${16}/>A new version of 4dm is ready.
+  if (update && !s.call) return html`<div class="netbar update" role="status"><${Icon} name="seal" size=${16}/>A new version of 4leaf DMs is ready.
     <button class="btn btn-sun sm" onClick=${() => location.reload()}>Reload</button></div>`;
   if (!s.online) return html`<div class="netbar" role="status"><${Icon} name="alert" size=${16}/>You're offline. Messages you send now won't go through until you reconnect.</div>`;
   if (s.live === "down") return html`<div class="netbar" role="status"><${Icon} name="alert" size=${16}/>Reconnecting…</div>`;

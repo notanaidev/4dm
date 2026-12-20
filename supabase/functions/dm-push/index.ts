@@ -86,7 +86,7 @@ async function build(event: string, id: string): Promise<{ to: string[]; note: N
     if (!d) return null;
     return {
       to: [d.user_id],
-      note: { title: "New sign-in to your 4dm account", body: `${d.name}. If this wasn't you, open Safety in 4dm and remove it.`,
+      note: { title: "New device signed in to your DMs", body: `${d.name}. If this wasn't you, open Safety in DMs and remove it.`,
         tag: "dev:" + d.id, url: "/#/safety", kind: "device", ttl: 604800, urgency: "high", skipDevice: d.id },
     };
   }

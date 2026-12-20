@@ -25,8 +25,8 @@ export function SettingsPage() {
   };
   const setting = (patch) => saveSettings(patch).catch((x) => toast(x.message, "error"));
   const leave = async () => {
-    if (!await confirmAction({ title: "Leave 4dm?", text: "This deletes your 4dm messages, DMs, friends list and settings, and takes you out of your groups. Your 4leaf account and videos stay.", confirm: "Delete my 4dm data", danger: true })) return;
-    try { await clearMyData(); toast("Your 4dm data is deleted"); } catch (x) { toast(x.message, "error"); }
+    if (!await confirmAction({ title: "Delete your DMs?", text: "This deletes your messages, friends list and settings, and takes you out of your groups. Your 4leaf account and videos stay.", confirm: "Delete my DMs", danger: true })) return;
+    try { await clearMyData(); toast("Your DMs are deleted"); } catch (x) { toast(x.message, "error"); }
   };
 
   return html`<section class="page">
@@ -68,9 +68,9 @@ export function SettingsPage() {
           options=${[{ value: "friends", label: "Friends" }, { value: "nobody", label: "Nobody" }]}/>
         <${Toggle} id="disc" label="Show me in search" desc="Others can find you by name in Add Friend. Anyone who knows your exact username can still send a request."
           checked=${s.settings.discoverable} onChange=${(v) => setting({ discoverable: v })}/>
-        <${Toggle} id="online" label="Show when I'm online" desc="Others see a green dot on your picture while you have 4dm open."
+        <${Toggle} id="online" label="Show when I'm online" desc="Others see a green dot on your picture while you have 4leaf DMs open."
           checked=${s.settings.show_online} onChange=${(v) => setting({ show_online: v })}/>
-        <p class="muted small"><${Icon} name="block" size=${14}/> People you block on 4dm are blocked on 4leaf too, and the other way round. See them in Friends, Blocked.</p>
+        <p class="muted small"><${Icon} name="block" size=${14}/> People you block in DMs are blocked everywhere on 4leaf, and the other way round. See them in Friends, Blocked.</p>
       </div>
 
       <${Appearance}/>
@@ -81,8 +81,8 @@ export function SettingsPage() {
         <h2>Account</h2>
         <button class="btn btn-ghost" onClick=${() => auth.signOut()}><${Icon} name="logout" size=${18}/>Sign out</button>
         <div class="danger-zone">
-          <p><b>Leave 4dm</b><br/><span class="muted small">Deletes everything you have on 4dm. Your 4leaf account isn't affected.</span></p>
-          <button class="btn btn-danger" onClick=${leave}>Leave 4dm</button>
+          <p><b>Delete your DMs</b><br/><span class="muted small">Deletes your messages, groups and DM settings. Your 4leaf account and videos stay.</span></p>
+          <button class="btn btn-danger" onClick=${leave}>Delete my DMs</button>
         </div>
       </div>
     </div>
@@ -171,8 +171,8 @@ function ProfileLook() {
     run(() => saveExtras({ links: clean, activity_kind: kind || null, activity_text: kind ? act.trim() : null }), "Profile saved");
   };
   return html`<form class="card look" onSubmit=${save}>
-    <h2>Your 4dm profile</h2>
-    <p class="muted small">Shows on your profile for everyone on 4dm (except people you block).</p>
+    <h2>Your DM profile</h2>
+    <p class="muted small">Shows on your profile for everyone in 4leaf DMs (except people you block).</p>
     <div class="look-banner" style=${x.accent ? `--pc:${x.accent}` : ""}>
       ${x.banner_path ? html`<img src=${bannerURL(x.banner_path)} alt="Your banner"/>` : html`<span class="small">No banner yet</span>`}
     </div>
@@ -219,10 +219,10 @@ function Appearance() {
 }
 
 const PUSH_TEXT = {
-  on: "You'll get a notification on this device for new messages, calls and friend requests, unless 4dm is open on screen.",
+  on: "You'll get a notification on this device for new messages, calls and friend requests, unless 4leaf DMs is open on screen.",
   off: "Get a notification on this device for new messages, calls and friend requests.",
-  denied: "Notifications are blocked for 4dm in this browser. Allow them in the browser's site settings, then come back here.",
-  install: "On iPhone and iPad, add 4dm to your Home Screen first: tap Share, then Add to Home Screen, and open 4dm from there.",
+  denied: "Notifications are blocked for 4leaf DMs in this browser. Allow them in the browser's site settings, then come back here.",
+  install: "On iPhone and iPad, add 4leaf to your Home Screen first: tap Share, then Add to Home Screen, and open 4leaf from there.",
   unsupported: "This browser can't show notifications from websites. Try Chrome, Edge, Firefox or Safari.",
   checking: "Checking…",
 };
@@ -244,11 +244,11 @@ export function Notifications() {
     <h2>Notifications</h2>
     ${canToggle ? html`<${Toggle} id="push" label="Notifications on this device" desc=${PUSH_TEXT[s.push]} checked=${s.push === "on"} onChange=${(v) => !busy && flip(v)}/>`
       : html`<p class="muted small"><${Icon} name="bell" size=${14}/> ${PUSH_TEXT[s.push] || PUSH_TEXT.checking}</p>`}
-    <p class="muted small">Each phone or computer is set up separately. Calls ring with sound only while 4dm is open; with it closed, you get a notification.</p>
+    <p class="muted small">Each phone or computer is set up separately. Calls ring with sound only while 4leaf DMs is open; with it closed, you get a notification.</p>
     <${Toggle} id="sounds" label="Sounds" desc="Soft sounds for new messages, sending, and people joining or leaving calls. Set on each device."
       checked=${sounds} onChange=${(v) => { setSounds(v); setSoundsState(v); if (v) play("receive"); }}/>
     <div class="setting"><div class="setting-text"><span class="setting-label">Ringtone</span>
-      <span class="setting-desc">Plays for incoming calls while 4dm is open. Pick one to hear it.</span></div></div>
+      <span class="setting-desc">Plays for incoming calls while 4leaf DMs is open. Pick one to hear it.</span></div></div>
     <${Segmented} label="Ringtone" value=${ring} options=${RINGTONES.map((r) => ({ value: r.id, label: r.label }))}
       onChange=${(v) => { setRingtone(v); setRing(v); previewRingtone(v); }}/>
   </div>`;

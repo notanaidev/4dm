@@ -29,7 +29,7 @@ async function getMedia(video) {
     if (video) { // no camera, or camera refused: join with sound only
       try { const s = await navigator.mediaDevices.getUserMedia({ audio }); toast("Couldn't turn on your camera. You joined with sound only."); return s; } catch {}
     }
-    throw new Error(e?.name === "NotAllowedError" ? "4dm needs your microphone for calls. Allow it in your browser's site settings."
+    throw new Error(e?.name === "NotAllowedError" ? "4leaf DMs needs your microphone for calls. Allow it in your browser's site settings."
       : e?.name === "NotFoundError" ? "No microphone found." : "Couldn't start your microphone.");
   }
 }

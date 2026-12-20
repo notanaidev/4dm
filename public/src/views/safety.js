@@ -21,11 +21,11 @@ export function SafetyPage() {
     { ok: s.push === "on", label: "You'll be told about new sign-ins",
       fix: s.push !== "on" && (s.push === "off" ? html`<button class="link" onClick=${() => enablePush().catch((x) => toast(x.message, "error"))}>Turn on notifications</button>` : "Turn on notifications in Settings.") },
     { ok: s.settings.dm_from === "friends", label: "Only friends can message you", fix: s.settings.dm_from !== "friends" && html`<a class="link" href="#/settings">Change in Settings, Privacy</a>` },
-    { ok: !previewsOn(), label: "Link previews are off", fix: previewsOn() && "4dm's server opens links you get, to make previews. Turn them off below." },
+    { ok: !previewsOn(), label: "Link previews are off", fix: previewsOn() && "4leaf's server opens links you get, to make previews. Turn them off below." },
   ];
   const done = checks.filter((c) => c.ok).length;
   const everywhere = async () => {
-    if (!await confirmAction({ title: "Sign out everywhere?", text: "Every device signed in to your 4dm and 4leaf account is signed out and removed, including this one. You'll sign in again here.", confirm: "Sign out everywhere", danger: true })) return;
+    if (!await confirmAction({ title: "Sign out everywhere?", text: "Every device signed in to your 4leaf account is signed out and removed, including this one. You'll sign in again here.", confirm: "Sign out everywhere", danger: true })) return;
     try {
       for (const d of myDevices()) if (d.id !== S.device?.id) await removeDevice(d.id);
       await auth.signOut("global");
@@ -42,7 +42,7 @@ export function SafetyPage() {
       <div class="card safety-hero">
         <div class="safety-badge" aria-hidden="true"><${Icon} name="seal" size=${40}/></div>
         <div><h2>Your messages are end-to-end encrypted</h2>
-          <p class="muted">They're locked on your device and only open on the devices of the people in the chat. 4dm's server only ever stores locked copies it can't read.</p></div>
+          <p class="muted">They're locked on your device and only open on the devices of the people in the chat. 4leaf's server only ever stores locked copies it can't read.</p></div>
       </div>
 
       <div class="card">
@@ -55,7 +55,7 @@ export function SafetyPage() {
 
       <div class="card">
         <h2>Your devices</h2>
-        <p class="muted small">Every device you use 4dm on has its own key. A new one sends you an alert. Don't recognise one? Remove it, or sign out everywhere.</p>
+        <p class="muted small">Every device you use 4leaf DMs on has its own key. A new one sends you an alert. Don't recognise one? Remove it, or sign out everywhere.</p>
         <ul class="devices">${mine.map((d) => html`<li key=${d.id}>
           <${Icon} name="devices" size=${20}/>
           <span><b>${d.name}${d.id === s.device?.id && html` <span class="tag">This device</span>`}</b>
@@ -67,12 +67,12 @@ export function SafetyPage() {
 
       <div class="card">
         <h2>Links</h2>
-        <${Toggle} id="previews" label="Show link previews" desc="To show a preview, 4dm's server opens the link, so it learns which links you get. Your messages stay encrypted either way."
+        <${Toggle} id="previews" label="Show link previews" desc="To show a preview, 4leaf's server opens the link, so it learns which links you get. Your messages stay encrypted either way."
           checked=${previewsOn()} onChange=${(v) => setPreviews(v)}/>
       </div>
 
       <div class="card">
-        <h2>What 4dm protects</h2>
+        <h2>What 4leaf DMs protects</h2>
         <ul class="protects">
           <li><${Icon} name="lock" size=${16}/><span><b>Messages and captions:</b> end-to-end encrypted. Only the people in the chat can read them.</span></li>
           <li><${Icon} name="phone" size=${16}/><span><b>Calls:</b> encrypted and sent straight between your devices.</span></li>
@@ -105,10 +105,10 @@ function LockCard({ lock, setLockState }) {
   };
   return html`<div class="card" id="lock">
     <h2>App lock</h2>
-    <p class="muted small">Asks for ${bio ? "Face ID, Touch ID or " : ""}a passcode to open 4dm on this device, so someone holding your unlocked phone can't read your chats.</p>
+    <p class="muted small">Asks for ${bio ? "Face ID, Touch ID or " : ""}a passcode to open 4leaf DMs on this device, so someone holding your unlocked phone can't read your chats.</p>
     ${lock.on ? html`
-      <div class="setting"><div class="setting-text"><span class="setting-label">Lock after leaving 4dm for</span></div></div>
-      <${Segmented} label="Lock after leaving 4dm for" value=${lock.after ?? 60} onChange=${(v) => save({ ...lock, after: v })}
+      <div class="setting"><div class="setting-text"><span class="setting-label">Lock after leaving 4leaf DMs for</span></div></div>
+      <${Segmented} label="Lock after leaving 4leaf DMs for" value=${lock.after ?? 60} onChange=${(v) => save({ ...lock, after: v })}
         options=${[{ value: 0, label: "Right away" }, { value: 60, label: "1 min" }, { value: 300, label: "5 min" }, { value: 900, label: "15 min" }]}/>
       <p class="muted small">${lock.cred ? "Unlocks with Face ID or Touch ID, or your passcode." : "Unlocks with your passcode."}</p>
       <button class="btn btn-ghost" onClick=${() => { save({ on: false }); toast("App lock is off"); }}>Turn off app lock</button>`

@@ -122,7 +122,7 @@ function CreateTopic() {
   const join = (e) => {
     e.preventDefault();
     const code = link.trim().match(/([0-9a-f]{12})\s*$/i)?.[1];
-    if (!code) return toast("That doesn't look like a 4dm invite link.", "error");
+    if (!code) return toast("That doesn't look like a 4leaf DMs invite link.", "error");
     close(); go("#/join/" + code.toLowerCase());
   };
   return html`<${Sheet} title="Make a topic" onClose=${close}>
@@ -213,7 +213,7 @@ function Invite({ t }) {
     .map(([id]) => s.users[id]).filter((u) => !q.trim() || (u.username + " " + displayName(u)).toLowerCase().includes(q.trim().toLowerCase().replace(/^@/, "")))
     .sort((a, b) => displayName(a).localeCompare(displayName(b)));
   const copy = () => navigator.clipboard.writeText(link).then(() => toast("Invite link copied"), () => toast("Couldn't copy. Select the link and copy it.", "error"));
-  const share = () => navigator.share({ title: `Join ${t.name} on 4dm`, url: link }).catch(() => {});
+  const share = () => navigator.share({ title: `Join ${t.name} on 4leaf DMs`, url: link }).catch(() => {});
   const reset = async () => {
     if (await confirmAction({ title: "Reset the invite link?", text: "The old link stops working. People already in the topic stay.", confirm: "Reset link" })) {
       if (await run(() => topics.resetInvite(t.id))) toast("New invite link made");

@@ -1,4 +1,4 @@
-/* 4dm: 4leaf's family (clover green, Geist and Bricolage Grotesque) at night. A green-tinted dark, moss bubbles for
+/* 4leaf DMs: 4leaf's family (clover green, Geist and Bricolage Grotesque) at night. A green-tinted dark, moss bubbles for
    your messages, and one signature: the seal, a wax-seal rosette with the clover cut out, wherever encryption applies. */
 /* Two weights per family keep the download small: 700 stands in for heavier display text, 600 for bold UI text. */
 @font-face { font-family: "Geist"; font-weight: 400; font-display: swap; src: url(../fonts/geist-sans-latin-400-normal.woff2) format("woff2"); }
@@ -48,7 +48,10 @@ svg.icon { flex-shrink: 0; }
 
 /* Logo: "4" in paper, "dm" in clover, like 4leaf's wordmark */
 .logo { font: 800 24px/1 var(--display); letter-spacing: -.03em; color: var(--paper); }
-.logo span span { color: var(--accent); }
+.logo-in { display: inline-flex; align-items: center; gap: .3em; }
+.logo-in > svg { color: var(--accent); flex: none; }
+.logo-word span { color: var(--accent); }
+.logo-dms { font-weight: 600; color: var(--muted); letter-spacing: -.01em; }
 .logo.big { font-size: 44px; }
 
 /* Buttons (4leaf's) */

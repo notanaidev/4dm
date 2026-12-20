@@ -1,5 +1,8 @@
 # 4dm
 
+People see it as **4leaf DMs**: everything on screen is 4leaf-branded (name, wordmark, icons). "4dm" is only the
+code name (this repo, storage keys, the encryption labels, which must never change).
+
 Discord-style direct messages and group chats, without servers. 4dm is a
 separate app from 4leaf, but it uses the same accounts: you sign in with your
 4leaf email and password.

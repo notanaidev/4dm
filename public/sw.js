@@ -128,9 +128,9 @@ self.addEventListener("push", (e) => {
       } catch {} // couldn't decrypt here: "New message" stays
     }
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = wins.some((w) => w.visibilityState === "visible" && w.url.startsWith(self.registration.scope)); // 4dm on screen, not 4leaf
+    const open = wins.some((w) => w.visibilityState === "visible" && w.url.startsWith(self.registration.scope)); // 4leaf DMs on screen, not 4leaf
     const call = n.kind === "call";
-    await self.registration.showNotification(n.title || "4dm", {
+    await self.registration.showNotification(n.title || "4leaf", {
       body: n.body || "",
       tag: n.tag,
       renotify: true,

@@ -7,7 +7,8 @@ import { Sheet, Field, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { usernameProblem } from "../lib/format.js";
 
-export const Logo = ({ big }) => html`<span class=${"logo" + (big ? " big" : "")} role="img" aria-label="4dm"><span aria-hidden="true">4<span>dm</span></span></span>`;
+// 4leaf's own wordmark (clover, green 4) with "DMs" beside it.
+export const Logo = ({ big }) => html`<span class=${"logo" + (big ? " big" : "")} role="img" aria-label="4leaf DMs"><span class="logo-in" aria-hidden="true"><${Icon} name="clover" size=${big ? 40 : 24}/><span class="logo-word"><span>4</span>leaf</span><span class="logo-dms">DMs</span></span></span>`;
 
 export function AuthScreen() {
   const [mode, setMode] = useState("signin"); // signin | signup
@@ -24,7 +25,7 @@ export function AuthScreen() {
     if (password.length < 6) return setMsg({ text: "Passwords are at least 6 characters.", tone: "error" });
     setBusy(true); setMsg(null);
     // Never spin forever: give up after 20 s with an error the person can act on.
-    const slow = new Promise((ok) => setTimeout(() => ok({ error: { message: "4dm couldn't reach the server. Check your connection and try again." } }), 20000));
+    const slow = new Promise((ok) => setTimeout(() => ok({ error: { message: "4leaf DMs couldn't reach the server. Check your connection and try again." } }), 20000));
     const { data, error } = await Promise.race([(signUp ? auth.signUp(email.trim(), password) : auth.signIn(email.trim(), password)).catch((err) => ({ error: err })), slow]);
     setBusy(false);
     if (error) return setMsg({ text: errText(error), tone: "error" });
@@ -40,7 +41,7 @@ export function AuthScreen() {
   const flip = () => { setMode(signUp ? "signin" : "signup"); setMsg(null); };
 
   return html`<main class="auth">
-    <section class="auth-hero" aria-label="About 4dm">
+    <section class="auth-hero" aria-label="About 4leaf DMs">
       <a class="back-leaf" href=${leafURL()}><${Icon} name="clover" size=${18}/>Back to 4leaf</a>
       <span class="hero-seal" aria-hidden="true"><${Icon} name="seal" size=${132}/></span>
       <p class="hero-line">Say anything.<br/>It's sealed.</p>
@@ -52,9 +53,9 @@ export function AuthScreen() {
     </section>
     <form class="auth-card" onSubmit=${submit} noValidate>
       <${Logo} big/>
-      <h1 class="auth-title">${signUp ? "Join 4dm" : "Welcome back"}</h1>
+      <h1 class="auth-title">${signUp ? "Join 4leaf" : "Welcome back"}</h1>
       <p class="auth-sub">${signUp ? "Private chats and calls with your friends." : "Sign in to your private chats."}</p>
-      <p class="auth-note"><${Icon} name="clover" size=${16}/><span>4dm uses your <b>4leaf</b> account. Already on 4leaf? Sign in with the same email and password.</span></p>
+      <p class="auth-note"><${Icon} name="clover" size=${16}/><span>DMs use your <b>4leaf</b> account. Sign in with the same email and password you use on 4leaf.</span></p>
       <${Field} label="Email" id="email">
         <input id="email" class="input" type="email" autocomplete="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="you@example.com" required/>
       <//>
@@ -82,7 +83,7 @@ export function SetupScreen() {
     e.preventDefault();
     if (problem) return setError(problem);
     setBusy(true); setError("");
-    try { await createProfile({ username, display_name: name.trim().replace(/\s+/g, " ").slice(0, 40) }); toast("Welcome to 4dm"); }
+    try { await createProfile({ username, display_name: name.trim().replace(/\s+/g, " ").slice(0, 40) }); toast("Welcome to 4leaf DMs"); }
     catch (err) { setError(err.message); setBusy(false); }
   };
   return html`<main class="auth">

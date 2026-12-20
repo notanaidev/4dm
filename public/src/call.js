@@ -395,46 +395,71 @@ export function setVolume(uid, v) {
   notify();
 }
 
-// ---------- Who's talking ----------
-// Reads each person's sound level a few times a second; `speaking` stays on for a moment after they go quiet,
-// so the glow doesn't flicker between words.
-// shortcut: keeps one analyser per audio track ever heard in the call; fine for calls of minutes to hours.
+// ---------- Who's talking, and how the connection is doing ----------
+// Talking comes from the levels WebRTC already reports for each call (nothing taps the incoming audio itself:
+// on iPhone and iPad, feeding call audio into a second audio system caused dropouts). `speaking` stays on for a
+// moment after someone goes quiet, so the glow doesn't flicker between words.
 let meter = null;
-const LOUD = 0.015, HOLD = 450;
+const LOUD = 0.03, HOLD = 450;
 function startMeter() {
-  if (meter) return;
-  try { meter = { ctx: new AudioContext(), taps: new Map(), timer: setInterval(listen, 120) }; } catch {}
+  if (!meter) meter = { timer: setInterval(listen, 150), quality: setInterval(checkQuality, 2000) };
 }
 function stopMeter() {
   if (!meter) return;
-  clearInterval(meter.timer); meter.ctx.close().catch(() => {}); meter = null;
+  clearInterval(meter.timer); clearInterval(meter.quality); meter = null;
 }
-function level(t) {
-  let tap = meter.taps.get(t.id);
-  if (!tap) {
-    const an = meter.ctx.createAnalyser(); an.fftSize = 512;
-    meter.ctx.createMediaStreamSource(new MediaStream([t])).connect(an);
-    tap = { an, buf: new Float32Array(an.fftSize) }; meter.taps.set(t.id, tap);
-  }
-  tap.an.getFloatTimeDomainData(tap.buf);
-  let sum = 0;
-  for (const x of tap.buf) sum += x * x;
-  return Math.sqrt(sum / tap.buf.length);
-}
-function listen() {
+async function listen() {
   const c = S.call;
   if (!c || !meter) return;
-  if (meter.ctx.state === "suspended") meter.ctx.resume().catch(() => {});
   const now = Date.now();
   let changed = false;
-  const hear = (who, track, on) => {
-    if (on && track?.readyState === "live" && level(track) > LOUD) who.loudAt = now;
+  const hear = (who, level) => {
+    if (level > LOUD) who.loudAt = now;
     const speaking = now - (who.loudAt || 0) < HOLD;
     if (speaking !== !!who.speaking) { who.speaking = speaking; changed = true; }
   };
-  for (const p of Object.values(c.peers)) hear(p, p.stream.getAudioTracks()[0], p.mic !== false && p.state === "live");
-  hear(c, c.local.getAudioTracks()[0], c.mic);
+  const peers = Object.values(c.peers);
+  for (const p of peers) {
+    const r = p.pc.getReceivers().find((x) => x.track?.kind === "audio");
+    hear(p, p.mic !== false && p.state === "live" ? r?.getSynchronizationSources?.()[0]?.audioLevel || 0 : 0);
+  }
+  // Your own level, as measured before sending (any one connection has it).
+  let mine = 0;
+  if (c.mic && peers[0]) try { (await peers[0].pc.getStats()).forEach((x) => { if (x.type === "media-source" && x.kind === "audio") mine = x.audioLevel || 0; }); } catch {}
+  if (S.call !== c) return;
+  hear(c, mine);
   if (changed) notify();
+}
+// Every 2 s: how much of each person's audio went missing on the way (lost packets, and gaps the browser had to
+// paper over), and the round trip. Above a few percent you hear dropouts, so their tile says "weak connection".
+async function checkQuality() {
+  const c = S.call;
+  if (!c) return;
+  let changed = false;
+  for (const p of Object.values(c.peers)) {
+    if (p.state !== "live") continue;
+    let a = null, rtt = null, route = null;
+    try {
+      const st = await p.pc.getStats();
+      st.forEach((x) => {
+        if (x.type === "inbound-rtp" && x.kind === "audio") a = x;
+        if (x.type === "candidate-pair" && x.nominated && x.state === "succeeded") { rtt = x.currentRoundTripTime; route = st.get(x.remoteCandidateId)?.candidateType; }
+      });
+    } catch { continue; }
+    if (!a) continue;
+    const prev = p.prevAudio || a;
+    const got = (a.packetsReceived - prev.packetsReceived) + (a.packetsLost - prev.packetsLost);
+    const loss = got > 0 ? (a.packetsLost - prev.packetsLost) / got : 0;
+    const samples = (a.totalSamplesReceived || 0) - (prev.totalSamplesReceived || 0);
+    const filled = (x) => (x.concealedSamples || 0) - (x.silentConcealedSamples || 0); // gaps while they were talking
+    const gaps = samples > 0 ? (filled(a) - filled(prev)) / samples : 0;
+    p.prevAudio = a;
+    const q = { loss: Math.max(0, loss), gaps: Math.max(0, gaps), rtt, route, jitter: a.jitter };
+    const weak = p.mic !== false && (q.loss > 0.05 || q.gaps > 0.08 || (rtt || 0) > 0.6);
+    if (weak !== !!p.weak) changed = true;
+    p.weak = weak; p.quality = q;
+  }
+  if (changed || Object.values(c.peers).some((p) => p.quality)) notify();
 }
 
 // ---------- Coming back to the tab ----------

@@ -61,13 +61,13 @@ function Media({ stream, video, muted, mirror, volume = 1 }) {
     : html`<audio ref=${ref} autoplay muted=${muted}/>`;
 }
 
-function Tile({ user, stream, cam, mic, me, state, mirror, screen, info, speaking, board, away }) {
+function Tile({ user, stream, cam, mic, me, state, mirror, screen, info, speaking, board, away, weak, quality }) {
   const showVideo = (cam || screen) && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
-  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : away ? "away" : screen ? "sharing screen" : "";
+  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : away ? "away" : weak ? "weak connection" : screen ? "sharing screen" : "";
   return html`<figure class=${"tile" + (showVideo ? " has-video" : "") + (screen && showVideo ? " screen" : "") + (speaking ? " speaking" : "")}>
     ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror && !screen}/>` : html`<${Avatar} user=${user} size=${72}/>`}
     <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}${info && html`<span class="tile-note"> (${info})</span>`}${speaking && html`<span class="sr-only">, talking</span>`}</figcaption>
-    ${!me && user && html`<${Volume} user=${user}/>`}
+    ${!me && user && html`<${Volume} user=${user} quality=${quality}/>`}
     ${board && html`<span class="tile-board" aria-hidden="true">${board}</span>`}
   </figure>`;
 }
@@ -86,13 +86,15 @@ function Soundboard() {
 }
 
 /** How loud someone is for you: a slider behind a speaker button on their tile. */
-function Volume({ user }) {
+const pct = (x) => `${Math.round(x * 100)}%`;
+function Volume({ user, quality: q }) {
   const v = volumeOf(user.id), name = displayName(user);
   return html`<details class="tile-vol">
     <summary aria-label=${`Volume for ${name}`} title="Volume"><${Icon} name=${v === 0 ? "speakerOff" : "speaker"} size=${16}/></summary>
     <label class="tile-vol-pop"><span class="sr-only">Volume for ${name}</span>
       <input type="range" min="0" max="100" step="5" value=${Math.round(v * 100)} onInput=${(e) => setVolume(user.id, e.target.value / 100)}/>
       <output aria-hidden="true">${Math.round(v * 100)}%</output></label>
+    ${q && html`<p class="tile-conn">Connection: ${pct(q.loss)} lost, ${pct(q.gaps)} gaps${q.rtt != null ? `, ${Math.round(q.rtt * 1000)} ms` : ""}${q.route ? ` (${q.route === "host" ? "same network" : q.route === "relay" ? "relayed" : "direct"})` : ""}</p>`}
   </details>`;
 }
 
@@ -115,7 +117,7 @@ export function CallStage({ c }) {
       <span class="call-status" role="status">${status}</span>
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1} data-screen=${call.screen || peers.some(([, p]) => p.screen) ? "" : undefined}>
-      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board} away=${p.away}/>`)}
+      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board} away=${p.away} weak=${p.weak} quality=${p.quality}/>`)}
       <${Tile} user=${s.me} stream=${call.screenStream || call.blur?.stream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
     </div>`}
     ${call.shareLost && html`<div class="share-lost" role="status"><span>Your screen sharing stopped when you left 4dm.</span>

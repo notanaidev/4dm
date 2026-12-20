@@ -35,7 +35,7 @@ export function Sidebar({ active, topic }) {
         <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
           <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>@${s.me.username}</small></span>
         </button>
-        <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20}/></a>
+        <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20} fill=${active === "settings"}/></a>
       </div>
     </nav></div>`;
 }
@@ -51,7 +51,7 @@ function HomeSide({ active }) {
     </div>
     <div class="side-scroll">
       <a href="#/friends" class=${"side-link" + (active === "friends" || active === "home" ? " on" : "")} aria-current=${active === "friends" ? "page" : undefined}>
-        <${Icon} name="friends"/><span>Friends</span>${incoming > 0 && html`<span class="badge"><span aria-hidden="true">${incoming}</span><span class="sr-only">, ${incoming} friend requests</span></span>`}
+        <${Icon} name="friends" fill=${active === "friends" || active === "home"}/><span>Friends</span>${incoming > 0 && html`<span class="badge"><span aria-hidden="true">${incoming}</span><span class="sr-only">, ${incoming} friend requests</span></span>`}
       </a>
       <div class="side-head"><h2>Messages</h2>
         <button class="icon-btn sm" onClick=${() => openPicker({ mode: "new" })} aria-label="New message or group" title="New message or group"><${Icon} name="plus" size=${18}/></button>

@@ -5,6 +5,7 @@ import { Avatar, Toggle, Segmented, Field, toast, confirmAction } from "../ui/ki
 import { Icon } from "../ui/icons.js";
 import { PageHead } from "./friends.js";
 import { enablePush, disablePush } from "../push.js";
+import { soundsOn, setSounds, play } from "../ui/sound.js";
 
 export function SettingsPage() {
   const s = useStore();
@@ -89,10 +90,13 @@ export function Notifications() {
     setBusy(false);
   };
   const canToggle = s.push === "on" || s.push === "off";
+  const [sounds, setSoundsState] = useState(soundsOn());
   return html`<div class="card">
     <h2>Notifications</h2>
     ${canToggle ? html`<${Toggle} id="push" label="Notifications on this device" desc=${PUSH_TEXT[s.push]} checked=${s.push === "on"} onChange=${(v) => !busy && flip(v)}/>`
       : html`<p class="muted small"><${Icon} name="bell" size=${14}/> ${PUSH_TEXT[s.push] || PUSH_TEXT.checking}</p>`}
     <p class="muted small">Each phone or computer is set up separately. Calls ring with sound only while 4dm is open; with it closed, you get a notification.</p>
+    <${Toggle} id="sounds" label="Sounds" desc="Soft sounds for new messages, sending, and people joining or leaving calls. Set on each device."
+      checked=${sounds} onChange=${(v) => { setSounds(v); setSoundsState(v); if (v) play("receive"); }}/>
   </div>`;
 }

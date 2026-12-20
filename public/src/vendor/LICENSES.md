@@ -7,4 +7,4 @@ Fonts in `public/fonts`: Geist (Vercel) and Bricolage Grotesque, Latin subsets f
 
 supabase-js 2.119.2 (MIT, Copyright Supabase) loads from jsDelivr in `index.html`, locked to its exact file with a Subresource Integrity hash.
 
-Icons in `src/ui/icons.js` are from **Lucide 1.94.0** (https://lucide.dev), ISC License, Copyright Lucide Icons and Contributors; some are derived from Feather (MIT). Full text in `LICENSE-lucide.txt`.
+Icons in `src/ui/icons.js` are from **Phosphor Icons** (`@phosphor-icons/core` 2.1.1, https://phosphoricons.com), MIT License, Copyright (c) 2023 Phosphor Icons. Full text in `LICENSE-phosphor.txt`.

@@ -13,17 +13,22 @@ Live: https://4dm.pages.dev
 - **Chats:** 1-on-1 DMs, and named group chats of up to 10 people. Owners can
   rename, add and remove people. Anyone can leave; ownership passes on.
 - **Messages:** replies, edits, deletes, emoji reactions, image and video
-  attachments, typing indicators, unread counts, live delivery.
+  attachments, voice messages, link previews, typing indicators, unread counts
+  with a "New" line, "Seen" in DMs, live delivery.
 - **Calls:** voice and video calls in DMs and group chats, up to 4 people in a
-  call. Mute, camera on/off, switch camera, ringing screen, "call in progress"
-  bar to join, and a small call panel while you look at other chats.
+  call. Mute, camera on/off, switch camera, screen sharing (computers), ringing
+  screen, "call in progress" bar to join, and a small call panel while you look
+  at other chats.
 - **Phone notifications:** new messages, incoming and missed calls, friend
   requests. Turned on per device in Settings. On iPhone and iPad they only work
   after adding 4dm to the Home Screen (iOS 16.4 or later).
-- **Privacy:** choose whether anyone or only friends can DM you, and whether
-  people can find you in search.
+- **Topics:** Discord-style spaces with several chats each (see below).
+- **Online dots and sounds:** see who has 4dm open; soft sounds for messages and
+  calls, switched off per device in Settings.
+- **Privacy:** choose whether anyone or only friends can DM you, whether people
+  can find you in search, and whether you show as online.
 
-Not included: online status, screen sharing, servers or channels.
+Icons are Phosphor (bold, with solid versions for active states).
 
 ## How it is built
 

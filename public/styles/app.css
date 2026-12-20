@@ -516,3 +516,57 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .invite-card h1 { font: 700 26px/1.2 var(--display); }
 .invite-card .btn-sun { margin-top: 12px; }
 @media (max-width: 859px) { .rail { padding-bottom: max(12px, env(safe-area-inset-bottom)); } }
+
+/* Screen sharing: the shared screen takes the whole row and is shown whole, not cropped */
+.round.on { background: var(--sun) !important; color: var(--on-sun) !important; }
+.tile.screen { grid-column: 1 / -1; background: #000; }
+.tile.screen video { object-fit: contain; }
+
+/* Polish: motion and feel */
+.msg.fresh { animation: msg-in .24s var(--ease); }
+@keyframes msg-in { from { opacity: 0; transform: translateY(8px); } }
+.chat, .main > .page { animation: page-in .2s var(--ease); }
+@keyframes page-in { from { opacity: 0; } }
+@media (max-width: 859px) {
+  .chat, .main > .page { animation: slide-in .26s var(--ease); }
+  @keyframes slide-in { from { opacity: .4; transform: translateX(28px); } }
+}
+.btn:active:not(:disabled) { transform: scale(.97); }
+.round { transition: color .15s, background .15s, transform .12s var(--ease); }
+.round:active { transform: scale(.9); }
+.convo, .side-link, .rail-item .topic-badge { transition: background .15s, color .15s, transform .12s var(--ease), border-radius .15s var(--ease); }
+.convo:active, .side-link:active { transform: scale(.985); }
+.rail-item:active .topic-badge { transform: scale(.94); }
+.new-below { animation: msg-in .2s var(--ease); }
+
+/* "New" line where you stopped reading */
+.new-line { display: flex; align-items: center; margin: 10px 16px 4px; color: var(--heart); font-size: 11px; font-weight: 700; }
+.new-line::before { content: ""; flex: 1; height: 1px; background: var(--heart); opacity: .7; }
+.new-line span { padding: 1px 6px; margin-left: 6px; border-radius: 4px; background: #c4283a; color: #fff; }
+
+/* Placeholder rows while a chat loads */
+.skeleton { padding: 16px; display: grid; gap: 18px; }
+.sk-row { display: flex; gap: 12px; }
+.sk-row span { flex: 1; display: grid; gap: 8px; align-content: start; padding-top: 4px; }
+.sk-av, .sk-row span i { display: block; background: var(--raise); border-radius: 8px; animation: sk 1.4s ease-in-out infinite; }
+.sk-av { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; }
+.sk-row span i { height: 12px; }
+@keyframes sk { 50% { opacity: .45; } }
+
+/* Phones and tablets: bigger tap targets, a slimmer rail */
+@media (pointer: coarse) {
+  .icon-btn { width: 44px; height: 44px; }
+  .icon-btn.sm { width: 36px; height: 36px; }
+  .round { width: 44px; height: 44px; }
+  .convo { min-height: 48px; }
+}
+@media (max-width: 859px) {
+  .rail { width: 64px; }
+  .rail-item { width: 64px; }
+  .rail-badge { right: 6px; }
+}
+
+/* Respect "reduce motion" everywhere */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

@@ -3,7 +3,7 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useStore, dmOther, S } from "../store.js";
 import { go } from "../router.js";
-import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam } from "../call.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { convoTitle, displayName } from "../lib/format.js";
@@ -59,12 +59,12 @@ function Media({ stream, video, muted, mirror }) {
     : html`<audio ref=${ref} autoplay muted=${muted}/>`;
 }
 
-function Tile({ user, stream, cam, mic, me, state, mirror }) {
-  const showVideo = cam && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
-  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : "";
-  return html`<figure class=${"tile" + (showVideo ? " has-video" : "")}>
-    ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror}/>` : html`<${Avatar} user=${user} size=${72}/>`}
-    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14}/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}</figcaption>
+function Tile({ user, stream, cam, mic, me, state, mirror, screen }) {
+  const showVideo = (cam || screen) && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
+  const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : screen ? "sharing screen" : "";
+  return html`<figure class=${"tile" + (showVideo ? " has-video" : "") + (screen && showVideo ? " screen" : "")}>
+    ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror && !screen}/>` : html`<${Avatar} user=${user} size=${72}/>`}
+    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}</figcaption>
   </figure>`;
 }
 
@@ -87,8 +87,8 @@ export function CallStage({ c }) {
       <span class="call-status" role="status">${status}</span>
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1}>
-      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} state=${p.state}/>`)}
-      <${Tile} user=${s.me} stream=${call.local} cam=${call.cam} mic=${call.mic} me mirror=${call.facing === "user"}/>
+      ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state}/>`)}
+      <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} me mirror=${call.facing === "user"}/>
     </div>`}
     ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream}/>`)}
     <${Controls} call=${call}/>
@@ -99,10 +99,12 @@ function Controls({ call, small }) {
   const sz = small ? 18 : 22;
   return html`<div class=${"call-controls" + (small ? " small" : "")}>
     <button class=${"round" + (call.mic ? "" : " off")} onClick=${toggleMic} aria-pressed=${String(!call.mic)} aria-label=${call.mic ? "Mute" : "Unmute"} title=${call.mic ? "Mute" : "Unmute"}>
-      <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz}/></button>
+      <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz} fill=${!call.mic}/></button>
     ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>
-      <${Icon} name=${call.cam ? "video" : "videoOff"} size=${sz}/></button>
-    ${call.cam && html`<button class="round" onClick=${flipCam} aria-label="Switch camera" title="Switch camera"><${Icon} name="flip" size=${sz}/></button>`}`}
+      <${Icon} name=${call.cam ? "video" : "videoOff"} size=${sz} fill=${!call.cam}/></button>
+    ${call.cam && !call.screen && html`<button class="round" onClick=${flipCam} aria-label="Switch camera" title="Switch camera"><${Icon} name="flip" size=${sz}/></button>`}
+    ${canShare() && html`<button class=${"round" + (call.screen ? " on" : "")} onClick=${toggleShare} aria-pressed=${String(!!call.screen)}
+      aria-label=${call.screen ? "Stop sharing your screen" : "Share your screen"} title=${call.screen ? "Stop sharing" : "Share screen"}><${Icon} name="screen" size=${sz} fill=${!!call.screen}/></button>`}`}
     <button class="round hang" onClick=${() => hangUp()} aria-label="Leave call" title="Leave call"><${Icon} name="hangup" size=${sz}/></button>
   </div>`;
 }

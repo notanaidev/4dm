@@ -3,6 +3,7 @@
 // Screens read state with useStore() and change things only through `store.*`.
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
+import { play } from "./ui/sound.js";
 
 export const SUPABASE_URL = "https://vnserqkirzpuxnnqmouc.supabase.co";
 // A publishable key is meant to be public; row level security in the database is what protects data.
@@ -392,10 +393,11 @@ export function send(cid, { text = "", files = [], replyTo = null }) {
       id: uuid(), conversation_id: cid, author_id: S.user.id, kind: "text", body: it.body,
       reply_to: i === 0 ? replyTo : null, created_at: new Date(now + i).toISOString(), pending: "sending",
       media_kind: it.file ? kindOf(it.file) : null,
-      localURL: it.file ? URL.createObjectURL(it.file) : null, progress: 0, _file: it.file,
+      localURL: it.file ? URL.createObjectURL(it.file) : null, progress: 0, _file: it.file, fresh: true,
     };
     S.msgs[cid].list.push(local);
     deliver(cid, local);
+    if (i === 0) play("send");
   });
   notify();
 }
@@ -561,12 +563,13 @@ function onMessage({ eventType, new: n, old: o }) {
     if (n.created_at >= (c.last_message_at || "")) Object.assign(c, lastFields(n), { last_message_at: n.created_at });
     if (n.author_id !== S.user.id && n.kind === "text") {
       if (n.conversation_id === S.openCid && document.visibilityState === "visible") markRead(n.conversation_id, true);
-      else c.unread = (c.unread || 0) + 1;
+      else { c.unread = (c.unread || 0) + 1; play("receive"); }
       if (S.typing[c.id]) delete S.typing[c.id][n.author_id];
     }
     // A system line ("added @maya") means the member list changed.
     if (n.kind === "system") loadInbox().then(notify, () => {});
     needUsers([n.author_id]);
+    n.fresh = true; // arrived live: animates in
   }
   put(n.conversation_id, [n]);
   notify();

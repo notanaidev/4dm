@@ -4,6 +4,7 @@
 // There is no relay server, so on some networks two people can't reach each other; the tile says so.
 import { S, sb, rpc, notify, hooks, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 import { toast } from "./ui/kit.js";
+import { play } from "./ui/sound.js";
 
 const ICE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 const RING_FOR = 60_000;
@@ -85,6 +86,7 @@ async function enter(id, cid, video, local, started = false) {
       const p = S.call?.peers[key];
       if (!p || key in chan.presenceState()) return;
       p.pc.close(); delete S.call.peers[key];
+      if (p.state === "live") play("leave");
       // A 1-on-1 call is over when the other person leaves.
       if (p.state === "live" && S.convos[S.call.cid]?.kind === "dm" && !Object.keys(S.call.peers).length) return hangUp("The call ended.");
       notify();
@@ -92,7 +94,7 @@ async function enter(id, cid, video, local, started = false) {
     .on("broadcast", { event: "sig" }, ({ payload }) => onSignal(payload))
     .on("broadcast", { event: "state" }, ({ payload }) => {
       if (!payload?.from) return;
-      heard[payload.from] = { mic: !!payload.mic, cam: !!payload.cam };
+      heard[payload.from] = { mic: !!payload.mic, cam: !!payload.cam, screen: !!payload.screen };
       const p = S.call?.peers[payload.from];
       if (p) { Object.assign(p, heard[payload.from]); notify(); }
     })
@@ -121,9 +123,11 @@ export function hangUp(why) {
   clearInterval(pingTimer); clearTimeout(aloneTimer);
   Object.values(c.peers).forEach((p) => p.pc.close());
   c.local.getTracks().forEach((t) => t.stop());
+  c.screen?.stop();
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
+  play("leave");
   if (why) toast(why);
   notify();
 }
@@ -140,7 +144,7 @@ addEventListener("pagehide", () => {
 
 // ---------- Controls ----------
 function sendState() {
-  chan?.send({ type: "broadcast", event: "state", payload: { from: S.user.id, mic: S.call.mic, cam: S.call.cam } });
+  chan?.send({ type: "broadcast", event: "state", payload: { from: S.user.id, mic: S.call.mic, cam: S.call.cam, screen: !!S.call.screen } });
 }
 export function toggleMic() {
   const c = S.call; if (!c) return;
@@ -153,14 +157,14 @@ export async function toggleCam() {
   if (c.cam) {
     c.local.getVideoTracks().forEach((t) => { t.stop(); c.local.removeTrack(t); });
     c.cam = false;
-    await setVideo(null);
+    await setVideo(outVideo(c));
   } else {
     let track;
     try { track = (await navigator.mediaDevices.getUserMedia({ video: cameraConstraints(c.facing) })).getVideoTracks()[0]; }
     catch { return toast("Couldn't turn on your camera. Check your browser's camera permission.", "error"); }
     if (S.call !== c) return track.stop();
     c.local.addTrack(track); c.cam = true;
-    await setVideo(track);
+    await setVideo(outVideo(c));
   }
   sendState(); notify();
 }
@@ -172,10 +176,41 @@ export async function flipCam() {
   catch { return toast("Couldn't switch cameras."); }
   c.local.getVideoTracks().forEach((t) => { t.stop(); c.local.removeTrack(t); });
   c.local.addTrack(track); c.facing = facing;
-  await setVideo(track); notify();
+  await setVideo(outVideo(c)); notify();
 }
+
+/** Share your screen instead of your camera (computers only; phone browsers can't). Again to stop. */
+export async function toggleShare() {
+  const c = S.call; if (!c) return;
+  if (c.screen) return stopShare(c);
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false }); }
+  catch { return; } // they closed the picker
+  const t = stream.getVideoTracks()[0];
+  if (S.call !== c || !t) return stream.getTracks().forEach((x) => x.stop());
+  t.contentHint = "detail"; // keep text sharp rather than motion smooth
+  t.onended = () => { if (S.call === c && c.screen === t) stopShare(c); }; // the browser's own "Stop sharing" button
+  c.screen = t; c.screenStream = new MediaStream([t]);
+  await setVideo(t);
+  sendState(); notify();
+}
+export const canShare = () => !!navigator.mediaDevices?.getDisplayMedia;
+async function stopShare(c) {
+  const t = c.screen;
+  c.screen = null; c.screenStream = null;
+  t?.stop();
+  await setVideo(outVideo(c));
+  sendState(); notify();
+}
+
+// What goes out in the video slot: your screen while sharing, otherwise your camera if it's on.
+const outVideo = (c) => c.screen || (c.cam && c.local.getVideoTracks()[0]) || null;
 // Every connection keeps a video slot from the start, so turning the camera on or off never renegotiates.
-async function setVideo(track) { await setTrack("video", track); }
+async function setVideo(track) {
+  await setTrack("video", track);
+  // A shared screen needs more bits for text to stay readable.
+  for (const p of Object.values(S.call?.peers || {})) { const s = sender(p.pc, "video"); if (s) capBitrate(s, track && track === S.call.screen ? 1_500_000 : 500_000); }
+}
 async function setTrack(kind, track) {
   await Promise.all(Object.values(S.call.peers).map((p) => sender(p.pc, kind)?.replaceTrack(track).catch(() => {})));
 }
@@ -200,7 +235,7 @@ document.addEventListener("visibilitychange", async () => {
     c.local.getTracks().filter((o) => o.kind === t.kind).forEach((o) => { o.stop(); c.local.removeTrack(o); });
     if (t.kind === "audio") t.enabled = c.mic;
     c.local.addTrack(t);
-    await setTrack(t.kind, t);
+    if (t.kind === "audio") await setTrack("audio", t); else await setVideo(outVideo(c));
   }
   notify();
 });
@@ -229,6 +264,7 @@ function makePeer(uid, offerer) {
   };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
+    if (st === "connected" && p.state === "connecting") play("join"); // first connect only, not reconnects
     p.state = st === "connected" ? "live" : st === "failed" ? "failed" : st === "disconnected" ? "reconnecting" : p.state;
     if (st === "connected") clearTimeout(aloneTimer);
     if (st === "failed" && offerer) pc.restartIce();
@@ -242,19 +278,19 @@ function makePeer(uid, offerer) {
 
 function attachLocal(pc, transceivers) {
   const c = S.call;
-  const [a] = c.local.getAudioTracks(), [v] = c.local.getVideoTracks();
+  const [a] = c.local.getAudioTracks(), v = outVideo(c);
   for (const t of transceivers) {
     t.direction = "sendrecv";
     const kind = t.receiver.track?.kind;
-    t.sender.replaceTrack(kind === "audio" ? a || null : v || null).catch(() => {});
-    if (kind === "video") capBitrate(t.sender);
+    t.sender.replaceTrack(kind === "audio" ? a || null : v).catch(() => {});
+    if (kind === "video") capBitrate(t.sender, c.screen ? 1_500_000 : 500_000);
   }
 }
 // Keep video light: with 4 people each phone sends three copies.
-function capBitrate(sender) {
+function capBitrate(sender, max = 500_000) {
   const params = sender.getParameters();
   if (!params.encodings?.length) params.encodings = [{}];
-  params.encodings[0].maxBitrate = 500_000;
+  params.encodings[0].maxBitrate = max;
   sender.setParameters(params).catch(() => {});
 }
 

@@ -39,7 +39,7 @@ export function Rail({ topic }) {
   return html`<nav class="rail" aria-label="Topics">
     <a href="#/" class=${"rail-item" + (!topic ? " on" : "")} aria-current=${!topic ? "page" : undefined}
       aria-label=${`Direct messages${home ? `, ${home} unread` : ""}`} title="Direct messages">
-      <span class="topic-badge home" aria-hidden="true"><${Icon} name="chat" size=${22}/></span>
+      <span class="topic-badge home" aria-hidden="true"><${Icon} name="chat" size=${24} fill=${!topic}/></span>
       ${home > 0 && html`<span class="badge rail-badge" aria-hidden="true">${home > 99 ? "99+" : home}</span>`}
     </a>
     <hr/>
@@ -73,7 +73,7 @@ export function TopicSide({ t, active }) {
       </div>
       <ul class="convo-list">${chats.map((c) => html`<li key=${c.id}>
         <a href=${"#/c/" + c.id} class=${"convo chan" + (active === c.id ? " on" : "") + (c.unread ? " unread" : "")} aria-current=${active === c.id ? "page" : undefined}>
-          <${Icon} name="hash" size=${20}/><span class="convo-main"><b>${c.name}</b></span>
+          <${Icon} name="hash" size=${20} fill=${active === c.id}/><span class="convo-main"><b>${c.name}</b></span>
           ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`)}</ul>

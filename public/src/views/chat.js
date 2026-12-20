@@ -173,6 +173,9 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
   const rows = groupMessages(list);
   const lastId = list.at(-1)?.id;
   const seenId = seenLast(c);
+  // Where you'd stopped reading when you opened the chat: a "New" line goes above the first message after that.
+  const [readTo] = useState(() => (c.unread > 0 ? S.reads[c.id]?.[s.user.id] || null : null));
+  const newId = readTo && list.find((m) => m.created_at > readTo && m.author_id !== s.user.id && m.kind === "text" && !m.pending)?.id;
 
   // Keep the view pinned to the newest message unless you've scrolled up; keep your place when older ones load above.
   useLayoutEffect(() => {
@@ -212,12 +215,14 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
   return html`<div class="messages-wrap">
     <div class="messages" ref=${scroller} onScroll=${onScroll} role="log" aria-label=${`Messages in ${title}`} aria-live="polite" aria-relevant="additions" tabindex="0">
       <div ref=${top} class="sentinel"/>
-      ${box?.loading && html`<div class="loading-more"><span class="spinner sm"/>Loading messages…</div>`}
+      ${box?.loading && (list.length ? html`<div class="loading-more"><span class="spinner sm"/>Loading messages…</div>`
+        : html`<div class="skeleton" aria-busy="true" aria-label="Loading messages">${[70, 45, 85, 30, 60].map((w, i) => html`<div class="sk-row" key=${i}><i class="sk-av"/><span><i style=${`width:${Math.round(w * 0.4)}%`}/><i style=${`width:${w}%`}/></span></div>`)}</div>`)}
       ${box?.error && html`<div class="load-error" role="alert"><${Icon} name="alert" size=${18}/>${box.error}
         <button class="btn btn-ghost sm" onClick=${() => loadMessages(c.id, list.length > 0)}>Try again</button></div>`}
       ${box && !box.more && !box.loading && html`<${ChatStart} c=${c} title=${title}/>`}
       ${rows.map(({ m, head, day }) => html`
         ${day && html`<div class="day" role="separator"><span>${dayLabel(Date.parse(m.created_at))}</span></div>`}
+        ${m.id === newId && html`<div class="new-line" role="separator" aria-label="New messages"><span>New</span></div>`}
         <${Message} key=${m.id} m=${m} head=${head} c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump} seen=${m.id === seenId}/>`)}
     </div>
     ${unseenBelow && html`<button class="new-below" onClick=${() => { scroller.current.scrollTop = scroller.current.scrollHeight; setUnseenBelow(false); }}>New messages <${Icon} name="next" size=${14}/></button>`}
@@ -263,7 +268,7 @@ function Message({ m, head, c, onReply, editing, setEditing, jump, seen }) {
     if (await confirmAction({ title: "Delete message?", text: "It's removed for everyone in this chat.", confirm: "Delete", danger: true })) run(() => deleteMessage(c.id, m.id));
   };
 
-  return html`<article class=${"msg" + (head ? " head" : "") + (m.pending ? " pending " + m.pending : "") + (editing ? " editing" : "") + (sel ? " sel" : "")} id=${"m-" + m.id}
+  return html`<article class=${"msg" + (head ? " head" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "") + (editing ? " editing" : "") + (sel ? " sel" : "")} id=${"m-" + m.id}
       aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,textarea,input")) setSel(!sel); }}>
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
       <${Icon} name="reply" size=${14}/>${parent ? html`<${Avatar} user=${s.users[parent.author_id]} size=${16}/><b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || mediaName(parent.media_kind)}</span>`

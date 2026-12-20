@@ -86,7 +86,7 @@ export function CallStage({ c }) {
         <${Icon} name="down" size=${20}/></button>
       <span class="call-status" role="status">${status}</span>
     </div>
-    ${expanded && html`<div class="tiles" data-n=${peers.length + 1}>
+    ${expanded && html`<div class="tiles" data-n=${peers.length + 1} data-screen=${call.screen || peers.some(([, p]) => p.screen) ? "" : undefined}>
       ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state}/>`)}
       <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} me mirror=${call.facing === "user"}/>
     </div>`}

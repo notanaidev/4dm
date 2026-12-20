@@ -1,7 +1,7 @@
 // 4dm's data layer. Accounts, chats and live updates come from Supabase (4leaf's project, dm_* tables);
 // attachments go straight from the browser to Cloudinary through the dm-media function.
 // Screens read state with useStore() and change things only through `store.*`.
-import { takeHandoff, fetchOldKeys } from "./leaf.js";
+import { takeHandoff } from "./leaf.js";
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
@@ -130,7 +130,6 @@ async function load(user) {
     if (seq !== loadSeq) return;
     await Promise.all(Object.values(S.convos).map(revealLast)); // the chat list's encrypted last messages
     S.status = "ready"; S.error = null;
-    if (Object.values(S.convos).some((c) => c.last_locked === "waiting")) fetchOldKeys();
     subscribe();
     joinOnline();
     sweep();
@@ -437,7 +436,6 @@ export async function loadMessages(cid, older = false) {
   await Promise.all(data.map(reveal));
   put(cid, data);
   box.more = data.length === PAGE;
-  if (data.some((m) => m.locked === "waiting")) fetchOldKeys();
   await Promise.all([loadReactions(data.map((m) => m.id)), needUsers(data.map((m) => m.author_id))]);
   notify();
 }

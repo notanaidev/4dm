@@ -23,7 +23,9 @@ export function AuthScreen() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setMsg({ text: "Enter a valid email address.", tone: "error" });
     if (password.length < 6) return setMsg({ text: "Passwords are at least 6 characters.", tone: "error" });
     setBusy(true); setMsg(null);
-    const { data, error } = await (signUp ? auth.signUp(email.trim(), password) : auth.signIn(email.trim(), password)).catch((err) => ({ error: err }));
+    // Never spin forever: give up after 20 s with an error the person can act on.
+    const slow = new Promise((ok) => setTimeout(() => ok({ error: { message: "4dm couldn't reach the server. Check your connection and try again." } }), 20000));
+    const { data, error } = await Promise.race([(signUp ? auth.signUp(email.trim(), password) : auth.signIn(email.trim(), password)).catch((err) => ({ error: err })), slow]);
     setBusy(false);
     if (error) return setMsg({ text: errText(error), tone: "error" });
     if (signUp && !data.session) setMsg({ text: "Check your inbox and confirm your email, then sign in here.", tone: "success" });

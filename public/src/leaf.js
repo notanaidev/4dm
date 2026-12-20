@@ -13,14 +13,6 @@ export const HOME = LEAF + "/dm/"; // where 4dm lives now
 export const OLD_ADDRESS = location.hostname === "4dm.pages.dev";
 const BACK = "4dm:back";
 
-/** Inside 4leaf, with messages waiting for a key: 4dm's old address (4dm.pages.dev) may hold them on this same
- *  device. Visit it once a session; it hands its keys to this device (see Moved in shell.js) and comes straight back. */
-export function fetchOldKeys() {
-  if (location.hostname !== "4leaf.pages.dev" || !S.device) return; // the keys need this device registered first
-  try { if (sessionStorage.getItem("4dm:handover")) return; sessionStorage.setItem("4dm:handover", "1"); } catch { return; }
-  location.replace(`https://4dm.pages.dev/#/handover?back=${encodeURIComponent(location.hash || "#/")}`);
-}
-
 /** Where "Back to 4leaf" goes: the 4leaf page you came from, or 4leaf's home. */
 export function leafURL() {
   try {

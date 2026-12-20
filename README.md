@@ -20,6 +20,9 @@ Live: https://4dm.pages.dev
   Turn button if it's still wrong), ringing
   screen, "call in progress" bar to join, and a small call panel while you look
   at other chats.
+- **Ringing:** an incoming call plays a looping ringtone while 4dm is open (it starts at your first tap
+  if the browser blocked sound), and you hear a ringback tone while calling. With 4dm closed, the call
+  notification comes again every 6 s for about 30 s, until someone answers or the call ends.
 - **Phone notifications:** new messages, incoming and missed calls, friend
   requests. Turned on per device in Settings. On iPhone and iPad they only work
   after adding 4dm to the Home Screen (iOS 16.4 or later).

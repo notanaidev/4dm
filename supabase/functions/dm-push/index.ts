@@ -7,6 +7,7 @@ import webpush from "npm:web-push@3.6.7";
 const env = Deno.env.toObject();
 const db = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 let config: Record<string, string> | null = null;
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 type Note = { title: string; body: string; tag: string; url: string; kind: string; ttl: number; urgency: "high" | "normal" };
 const name = (p?: { display_name?: string; username?: string } | null) => p?.display_name || p?.username || "Someone";
@@ -101,7 +102,27 @@ Deno.serve(async (req) => {
   if (typeof event !== "string" || typeof id !== "string" || !/^[0-9a-f-]{36}$/.test(id)) return new Response("Bad request", { status: 400 });
   const out = await build(event, id);
   if (!out || !out.to.length) return Response.json({ sent: 0 });
+  // A call keeps ringing: the notification comes again every few seconds until it's answered or over.
+  if (event === "call") EdgeRuntime.waitUntil(ringAgain(id, out).catch((e) => console.error("ring again", e)));
+  return Response.json(await send(out));
+});
 
+const RINGS = 5, RING_EVERY = 6000; // 5 more rings, 6 s apart: about 30 s of ringing, like a phone
+async function ringAgain(id: string, out: { to: string[]; note: Note }) {
+  for (let i = 0; i < RINGS; i++) {
+    await new Promise((r) => setTimeout(r, RING_EVERY));
+    const { data: k } = await db.from("dm_calls").select("ended_at, created_at").eq("id", id).maybeSingle();
+    if (!k || k.ended_at || Date.now() - Date.parse(k.created_at) > 45_000) return;
+    // Whoever already picked up stops being rung.
+    const { data: joined } = await db.from("dm_call_members").select("user_id").eq("call_id", id);
+    const was = new Set((joined || []).map((j) => j.user_id));
+    const to = out.to.filter((u) => !was.has(u));
+    if (!to.length) return;
+    await send({ to, note: { ...out.note, ttl: 8 } }); // a ring that can't arrive within seconds is pointless
+  }
+}
+
+async function send(out: { to: string[]; note: Note }) {
   const { data: subs } = await db.from("dm_push_subs").select("id, endpoint, p256dh, auth").in("user_id", out.to);
   const payload = JSON.stringify(out.note);
   const vapidDetails = { subject: "https://4dm.pages.dev", publicKey: config!.dm_vapid_public, privateKey: config!.dm_vapid_private };
@@ -117,5 +138,5 @@ Deno.serve(async (req) => {
   if (gone.length) await db.from("dm_push_subs").delete().in("id", gone);
   const failed = results.filter((r) => r.status === "rejected").map((r) => String((r as PromiseRejectedResult).reason));
   if (failed.length) console.error("push failures", failed);
-  return Response.json({ sent: results.length - failed.length - gone.length, gone: gone.length, failed: failed.length });
-});
+  return { sent: results.length - failed.length - gone.length, gone: gone.length, failed: failed.length };
+}

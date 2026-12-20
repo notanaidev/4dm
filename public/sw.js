@@ -19,7 +19,7 @@ self.addEventListener("push", (e) => {
       timestamp: Date.now(),
       data: { url: n.url || "/", cid: (n.url || "").match(/#\/c\/([0-9a-f-]{36})/)?.[1] },
       requireInteraction: call,
-      vibrate: call ? [400, 200, 400, 200, 400] : [120],
+      vibrate: call ? [800, 400, 800, 400, 800, 400, 800] : [120], // a call buzzes like a ringing phone
       actions: call ? [{ action: "answer", title: "Answer" }, { action: "decline", title: "Decline" }] : [],
     });
     // 4dm is open on screen and shows this itself. Browsers require every push to show something,

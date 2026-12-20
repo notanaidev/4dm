@@ -4,7 +4,7 @@
 // There is no relay server, so on some networks two people can't reach each other; the tile says so.
 import { S, sb, rpc, notify, hooks, SUPABASE_URL, SUPABASE_KEY } from "./store.js";
 import { toast } from "./ui/kit.js";
-import { play } from "./ui/sound.js";
+import { play, startLoop, stopLoop } from "./ui/sound.js";
 
 const ICE = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
 const RING_FOR = 60_000;
@@ -79,6 +79,7 @@ async function enter(id, cid, video, local, started = false) {
   if (S.calls[cid]?.id !== id) S.calls[cid] = { id, conversation_id: cid, started_by: S.user.id, video, participants: 1,
     answered: !started, created_at: new Date().toISOString(), ended_at: null };
   notify();
+  if (started && S.convos[cid]?.kind !== "channel") startLoop("ringback"); // topic calls don't ring anyone, so no ringback
   await sb.realtime.setAuth();
   chan = sb.channel(`call:${id}`, { config: { private: true, broadcast: { self: false }, presence: { key: S.user.id } } })
     .on("presence", { event: "sync" }, reconcile)
@@ -127,7 +128,7 @@ export function hangUp(why) {
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
-  play("leave");
+  stopLoop("ringback"); play("leave");
   if (why) toast(why);
   notify();
 }
@@ -316,7 +317,7 @@ function makePeer(uid, offerer) {
   };
   pc.onconnectionstatechange = () => {
     const st = pc.connectionState;
-    if (st === "connected" && p.state === "connecting") play("join"); // first connect only, not reconnects
+    if (st === "connected" && p.state === "connecting") { stopLoop("ringback"); play("join"); } // first connect only, not reconnects
     p.state = st === "connected" ? "live" : st === "failed" ? "failed" : st === "disconnected" ? "reconnecting" : p.state;
     if (st === "connected") clearTimeout(aloneTimer);
     if (st === "failed" && offerer) pc.restartIce();
@@ -386,7 +387,6 @@ async function onSignal(m) {
 }
 
 // ---------- Ringing ----------
-let ringCtx = null, ringTimer = null;
 function ringing(k) {
   return k && !k.ended_at && k.started_by !== S.user?.id && !declined.has(k.id) && S.call?.id !== k.id
     && !(k.answered && S.convos[k.conversation_id]?.kind === "dm")
@@ -405,31 +405,11 @@ function check() {
 /** Opened from a call notification: ring for that call even if it would otherwise be quiet. */
 export function ringFor(callId) {
   const k = Object.values(S.calls).find((x) => x.id === callId);
-  if (k && S.call?.id !== k.id) { declined.delete(k.id); S.ring = k; notify(); }
+  if (k && S.call?.id !== k.id) { declined.delete(k.id); S.ring = k; startRinging(); notify(); }
 }
-// A soft two-tone ring made in the browser; phones may keep it silent until you've tapped the page once.
-function startRinging() {
-  stopRinging();
-  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; // the browser would block the sound
-  try {
-    ringCtx = new AudioContext();
-    const beep = () => {
-      const t = ringCtx.currentTime;
-      for (const [f, at] of [[880, 0], [660, 0.25]]) {
-        const o = ringCtx.createOscillator(), g = ringCtx.createGain();
-        o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + at);
-        g.gain.exponentialRampToValueAtTime(0.15, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.22);
-        o.connect(g).connect(ringCtx.destination); o.start(t + at); o.stop(t + at + 0.25);
-      }
-      navigator.vibrate?.([300, 200, 300]);
-    };
-    beep(); ringTimer = setInterval(beep, 2000);
-  } catch {}
-}
-function stopRinging() {
-  clearInterval(ringTimer); ringTimer = null;
-  ringCtx?.close().catch(() => {}); ringCtx = null;
-}
+// Phones may keep it silent until you've tapped the page once; the notification rings then instead.
+const startRinging = () => startLoop("ringtone");
+const stopRinging = () => stopLoop("ringtone");
 
 hooks.call.add(() => check());
 hooks.ready.add(() => { check(); notify(); });

@@ -14,11 +14,41 @@
   <meta name="apple-mobile-web-app-title" content="4dm">
   <link rel="preconnect" href="https://vnserqkirzpuxnnqmouc.supabase.co">
   <link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/bricolage-grotesque-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles/app.css">
   <script src="theme.js"></script>
   <!-- supabase-js 2.119.2 (the version 4leaf uses), pinned to its exact bytes with Subresource Integrity -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+  <!-- preload:start (written by scripts/preload.js) -->
+  <link rel="modulepreload" href="src/call.js">
+  <link rel="modulepreload" href="src/leaf.js">
+  <link rel="modulepreload" href="src/lib/e2ee.js">
+  <link rel="modulepreload" href="src/lib/format.js">
+  <link rel="modulepreload" href="src/lib/time.js">
+  <link rel="modulepreload" href="src/main.js">
+  <link rel="modulepreload" href="src/push.js">
+  <link rel="modulepreload" href="src/router.js">
+  <link rel="modulepreload" href="src/secure.js">
+  <link rel="modulepreload" href="src/store.js">
+  <link rel="modulepreload" href="src/ui/icons.js">
+  <link rel="modulepreload" href="src/ui/kit.js">
+  <link rel="modulepreload" href="src/ui/sound.js">
+  <link rel="modulepreload" href="src/vendor/preact-htm.js">
+  <link rel="modulepreload" href="src/views/auth.js">
+  <link rel="modulepreload" href="src/views/call.js">
+  <link rel="modulepreload" href="src/views/chat.js">
+  <link rel="modulepreload" href="src/views/friends.js">
+  <link rel="modulepreload" href="src/views/lock.js">
+  <link rel="modulepreload" href="src/views/people.js">
+  <link rel="modulepreload" href="src/views/safety.js">
+  <link rel="modulepreload" href="src/views/settings.js">
+  <link rel="modulepreload" href="src/views/shell.js">
+  <link rel="modulepreload" href="src/views/sidebar.js">
+  <link rel="modulepreload" href="src/views/status.js">
+  <link rel="modulepreload" href="src/views/topics.js">
+  <link rel="modulepreload" href="src/views/tour.js">
+  <!-- preload:end -->
   <script type="module" src="src/main.js"></script>
 </head>
 <body>

@@ -147,8 +147,14 @@ async function ringAgain(id: string, out: { to: string[]; note: Note }) {
 }
 
 async function send(out: { to: string[]; note: Note }) {
-  let { data: subs } = await db.from("dm_push_subs").select("id, endpoint, p256dh, auth, device_id").in("user_id", out.to);
+  let { data: subs } = await db.from("dm_push_subs").select("id, user_id, endpoint, p256dh, auth, device_id").in("user_id", out.to);
   if (out.note.skipDevice) subs = (subs || []).filter((s) => s.device_id !== out.note.skipDevice); // the new device itself
+  // A subscription from before devices existed can only say "New message". Once the person has one that can show
+  // the text, skip those for messages, so they don't get the same message twice (they re-save when 4dm opens there).
+  if (out.note.enc) {
+    const withDevice = new Set((subs || []).filter((s) => s.device_id).map((s) => s.user_id));
+    subs = (subs || []).filter((s) => s.device_id || !withDevice.has(s.user_id));
+  }
   // For encrypted text, each device gets the chat key copy locked for it, so it can decrypt the text on the phone.
   const e = out.note.enc, copies = new Map<string, unknown>();
   if (e) {
@@ -160,9 +166,9 @@ async function send(out: { to: string[]; note: Note }) {
   }
   const { enc: _enc, skipDevice: _skip, ...plain } = out.note;
   const payloadFor = (s: { device_id: string | null }) => {
-    const key = s.device_id && copies.get(s.device_id);
-    if (!e || !key) return JSON.stringify(plain);
-    const full = JSON.stringify({ ...plain, enc: { ...e, device: s.device_id, key } });
+    if (!e || !s.device_id) return JSON.stringify(plain);
+    // The phone first tries the chat key 4dm already opened there; the copy is for browsers that can open it themselves.
+    const full = JSON.stringify({ ...plain, enc: { ...e, device: s.device_id, key: copies.get(s.device_id) } });
     return full.length <= 3200 ? full : JSON.stringify(plain); // push messages are limited to about 4 KB
   };
   const vapidDetails = { subject: "https://4dm.pages.dev", publicKey: config!.dm_vapid_public, privateKey: config!.dm_vapid_private };

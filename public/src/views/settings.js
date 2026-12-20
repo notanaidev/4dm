@@ -1,8 +1,8 @@
 // Your profile (shared with 4leaf), privacy, and signing out or leaving 4dm.
-import { html, useState } from "../vendor/preact-htm.js";
+import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { useStore, updateProfile, saveSettings, auth, clearMyData, saveExtras, setBanner } from "../store.js";
 import { bannerURL, siteName, ACTIVITY } from "../lib/format.js";
-import { Avatar, Toggle, Segmented, Field, toast, confirmAction } from "../ui/kit.js";
+import { Avatar, Toggle, Segmented, Field, Sheet, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { PageHead } from "./friends.js";
 import { openTour } from "./tour.js";
@@ -91,6 +91,64 @@ export function SettingsPage() {
 
 const ACCENTS = [["#3ccf6e", "Clover"], ["#2fb7e8", "Sky"], ["#7c6cf0", "Violet"], ["#ff6b9d", "Pink"], ["#ff8a3d", "Orange"], ["#f5c542", "Sun"], ["#e5484d", "Red"], ["#8b93a1", "Slate"]];
 
+/** Crop a picture to the banner's 3:1 shape: drag to move it, the slider (or arrow keys and +/-) to zoom. */
+export function BannerCrop({ file, onCancel, onDone }) {
+  const frame = useRef(), drag = useRef(null);
+  const [img, setImg] = useState(null);
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 }); // x, y: the picture's top-left corner in the frame, in px
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => setImg(im);
+    im.onerror = () => { toast("That picture couldn't be opened.", "error"); onCancel(); };
+    im.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    if (frame.current) ro.observe(frame.current);
+    return () => ro.disconnect();
+  }, [!!img]);
+  const h = w / 3;
+  // The picture always covers the frame: at zoom 1 it just fits, and it can't be moved past an edge.
+  const size = (z) => { const k = img ? Math.max(w / img.naturalWidth, h / img.naturalHeight) * z : 0; return [img ? img.naturalWidth * k : 0, img ? img.naturalHeight * k : 0]; };
+  const fit = ({ zoom, x, y }) => { const [dw, dh] = size(zoom); return { zoom, x: Math.min(0, Math.max(w - dw, x)), y: Math.min(0, Math.max(h - dh, y)) }; };
+  useEffect(() => { if (img && w) { const [dw, dh] = size(1); setView(fit({ zoom: 1, x: (w - dw) / 2, y: (h - dh) / 2 })); } }, [img, w]);
+  const zoomTo = (zoom) => setView((v) => { // keep the middle of the frame where it is
+    const [dw0, dh0] = size(v.zoom), [dw1, dh1] = size(zoom);
+    const cx = (w / 2 - v.x) / dw0, cy = (h / 2 - v.y) / dh0;
+    return fit({ zoom, x: w / 2 - cx * dw1, y: h / 2 - cy * dh1 });
+  });
+  const down = (e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, x: view.x, y: view.y }; };
+  const move = (e) => { const d = drag.current; if (d) setView((v) => fit({ ...v, x: d.x + e.clientX - d.px, y: d.y + e.clientY - d.py })); };
+  const key = (e) => {
+    const step = e.shiftKey ? 40 : 10, k = e.key;
+    if (k === "+" || k === "=") return zoomTo(Math.min(4, view.zoom + 0.1));
+    if (k === "-") return zoomTo(Math.max(1, view.zoom - 0.1));
+    const dx = k === "ArrowLeft" ? step : k === "ArrowRight" ? -step : 0, dy = k === "ArrowUp" ? step : k === "ArrowDown" ? -step : 0;
+    if (dx || dy) { e.preventDefault(); setView((v) => fit({ ...v, x: v.x + dx, y: v.y + dy })); }
+  };
+  const done = () => {
+    const out = document.createElement("canvas"), k = 1500 / w, [dw, dh] = size(view.zoom);
+    out.width = 1500; out.height = 500; // what profiles show, at 3:1
+    out.getContext("2d").drawImage(img, view.x * k, view.y * k, dw * k, dh * k);
+    out.toBlob((b) => (b ? onDone(new File([b], "banner.jpg", { type: "image/jpeg" })) : toast("Couldn't crop that picture.", "error")), "image/jpeg", 0.9);
+  };
+  const [dw, dh] = size(view.zoom);
+  return html`<${Sheet} title="Crop your banner" onClose=${onCancel}
+      footer=${html`<div class="row-btns"><button type="button" class="btn btn-ghost" onClick=${onCancel}>Cancel</button>
+        <button type="button" class="btn btn-sun" onClick=${done} disabled=${!img || !w}>Use this banner</button></div>`}>
+    <p class="sheet-text">Drag the picture to choose what shows. Use the slider to zoom.</p>
+    <div class="crop-frame" ref=${frame} tabindex="0" role="application" aria-label="Banner crop. Arrow keys move the picture, plus and minus zoom."
+        onPointerDown=${down} onPointerMove=${move} onPointerUp=${() => (drag.current = null)} onPointerCancel=${() => (drag.current = null)} onKeyDown=${key}>
+      ${img && w > 0 && html`<img src=${img.src} alt="" draggable="false" style=${`width:${dw}px;height:${dh}px;transform:translate(${view.x}px,${view.y}px)`}/>`}
+    </div>
+    <label class="crop-zoom"><${Icon} name="image" size=${14}/>
+      <input type="range" min="1" max="4" step="0.01" value=${view.zoom} onInput=${(e) => zoomTo(+e.target.value)} aria-label="Zoom"/>
+      <${Icon} name="image" size=${22}/></label>
+  <//>`;
+}
+
 /** 4dm's own profile extras: banner, colour, activity and links. Everyone on 4dm sees them on your profile. */
 function ProfileLook() {
   const s = useStore();
@@ -101,7 +159,9 @@ function ProfileLook() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const run = async (fn, done) => { setBusy(true); try { await fn(); if (done) toast(done); } catch (e) { toast(e.message, "error"); } setBusy(false); };
-  const pick = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) run(() => setBanner(f), "Banner updated"); };
+  const [crop, setCrop] = useState(null); // the picked picture, while you crop it
+  // Animated GIFs go up as they are (cropping draws one frame); everything else gets cropped first.
+  const pick = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) (f.type === "image/gif" ? run(() => setBanner(f), "Banner updated") : setCrop(f)); };
   const save = (e) => {
     e.preventDefault(); setErr("");
     const clean = links.map((l) => l.trim()).filter(Boolean).map((l) => (/^https?:\/\//i.test(l) ? l : "https://" + l).replace(/^http:/i, "https:"));
@@ -116,6 +176,7 @@ function ProfileLook() {
     <div class="look-banner" style=${x.accent ? `--pc:${x.accent}` : ""}>
       ${x.banner_path ? html`<img src=${bannerURL(x.banner_path)} alt="Your banner"/>` : html`<span class="small">No banner yet</span>`}
     </div>
+    ${crop && html`<${BannerCrop} file=${crop} onCancel=${() => setCrop(null)} onDone=${(f) => { setCrop(null); run(() => setBanner(f), "Banner updated"); }}/>`}
     <div class="look-row">
       <label class=${"btn btn-ghost sm" + (busy ? " busy" : "")}><${Icon} name="image" size=${16}/>${x.banner_path ? "Change banner" : "Add banner"}
         <input type="file" accept="image/gif,image/png,image/jpeg,image/webp" class="sr-only" onChange=${pick} disabled=${busy}/></label>

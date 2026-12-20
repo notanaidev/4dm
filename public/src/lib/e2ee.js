@@ -63,12 +63,14 @@ export async function open(raw, { ct, iv, kv }, { cid, id, author }) {
 }
 
 // ---------- This device's key, kept in IndexedDB ----------
-const DB = "4dm-e2ee", STORE = "device", TRUSTED = "trusted";
+const DB = "4dm-e2ee", STORE = "device", TRUSTED = "trusted", CHAT = "chat";
 // Version 2 adds "trusted": public keys of members' devices this device has checked (sw.js reads it too).
+// Version 3 adds "chat": chat keys this device has opened, as plain bytes, so notifications can show the text.
+// (Safari can't read the device's CryptoKey from a service worker, so sw.js can't open key copies itself there.)
 function idb() {
   return new Promise((ok, fail) => {
-    const r = indexedDB.open(DB, 2);
-    r.onupgradeneeded = () => { for (const n of [STORE, TRUSTED]) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+    const r = indexedDB.open(DB, 3);
+    r.onupgradeneeded = () => { for (const n of [STORE, TRUSTED, CHAT]) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => fail(r.error);
   });
@@ -87,6 +89,14 @@ export const saveDevice = (uid, d) => tx("readwrite", (s) => s.put(d, uid));
 export const forgetDevice = (uid) => tx("readwrite", (s) => s.delete(uid));
 /** Remember a member device's public key as checked, for notifications. */
 export const trustKey = (pub) => tx("readwrite", (s) => s.put(true, pub), TRUSTED);
+/** Keep an opened, checked chat key for the service worker. */
+export const keepChatKey = (cid, ver, raw) => tx("readwrite", (s) => s.put(raw, `${cid}:${ver}`), CHAT);
+export const forgetChatKeys = () => tx("readwrite", (s) => s.clear(), CHAT);
+/** Every kept chat key: [["cid:ver", raw], ...]. */
+export async function loadChatKeys() {
+  const [keys, vals] = await Promise.all([tx("readonly", (s) => s.getAllKeys(), CHAT), tx("readonly", (s) => s.getAll(), CHAT)]); // both in key order
+  return keys.map((k, i) => [k, vals[i]]);
+}
 
 /** A short name for this device, like "iPad · Home Screen app" or "Windows · Chrome". */
 export function deviceName() {

@@ -1,20 +1,82 @@
-// 4dm's service worker: shows phone notifications and opens the right chat when you tap one.
-// It caches nothing, so the app is always the latest version.
-self.addEventListener("install", () => self.skipWaiting());
+// 4dm's service worker: starts 4dm instantly from a saved copy, shows phone notifications, and opens the right chat
+// when you tap one.
+
+// ---------- Instant start ----------
+// The app's files (the page plus everything it lists: modules, styles, fonts, supabase-js) are kept as one
+// "generation". 4dm opens from the newest complete generation, and every file of one page load comes from the same
+// one, so old and new files never mix. Each time 4dm opens, the files are checked in the background; if any changed,
+// a new generation is saved and the page is told ("A new version of 4dm is ready"). Anything else uses the network.
+const GEN = "4dm-app-", DONE = "/__complete";
+const CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js";
+const APP = /^\/($|index\.html$|src\/|styles\/|fonts\/|theme\.js$|icon|apple-touch-icon|manifest\.webmanifest$)/;
+const byClient = new Map(); // page -> the generation it was opened from
+const filesIn = (html) => ["/", ...new Set([...html.matchAll(/(?:href|src)="([^"#?]+)"/g)].map((m) => m[1])
+  .map((u) => (u === CDN ? u : u.startsWith("http") ? null : "/" + u.replace(/^\//, ""))).filter((u) => u && (u === CDN || APP.test(u))))];
+
+async function newest() {
+  for (const name of (await caches.keys()).filter((k) => k.startsWith(GEN)).sort().reverse())
+    if (await (await caches.open(name)).match(DONE)) return name;
+  return null;
+}
+// Fetch every file fresh; save a new generation only if something differs from `current`.
+let checking = null;
+function check() {
+  return (checking ||= (async () => {
+    // Each body is read straight away: an unread response holds one of the browser's few connections to the site.
+    const get = async (u, opts) => {
+      const r = await fetch(u, opts);
+      if (!r.ok) throw new Error(u + " " + r.status);
+      return { u, body: await r.arrayBuffer(), headers: [...r.headers].filter(([k]) => /^content-type$/i.test(k)) };
+    };
+    const page = await get("/", { cache: "no-store" });
+    const files = filesIn(new TextDecoder().decode(page.body));
+    const got = [page, ...await Promise.all(files.slice(1).map((u) => get(u, { cache: "no-cache", mode: u === CDN ? "cors" : "same-origin" })))];
+    const current = await newest();
+    if (current) {
+      const c = await caches.open(current), same = (a, b) => a.byteLength === b.byteLength && new Uint8Array(a).every((x, i) => x === new Uint8Array(b)[i]);
+      const unchanged = await Promise.all(got.map(async (f) => { const old = await c.match(f.u); return !!old && same(await old.arrayBuffer(), f.body); }));
+      if (unchanged.every(Boolean)) return;
+    }
+    const name = GEN + Date.now(), c = await caches.open(name);
+    for (const f of got) await c.put(f.u, new Response(f.body, { headers: f.headers }));
+    await c.put(DONE, new Response("1"));
+    for (const k of await caches.keys()) if (k.startsWith(GEN) && k !== name) await caches.delete(k);
+    if (current) for (const w of await self.clients.matchAll({ type: "window" })) w.postMessage({ updated: true });
+  })().catch(() => {}).finally(() => { checking = null; }));
+}
+
+self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(check()); });
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (e) => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== "GET") return;
+  const nav = req.mode === "navigate";
+  const mine = url.href === CDN || (url.origin === location.origin && !url.search && APP.test(url.pathname));
+  if (!mine || (nav && !/^\/(index\.html)?$/.test(url.pathname))) return;
+  e.respondWith((async () => {
+    let name = nav ? null : byClient.get(e.clientId);
+    if (!name) name = await newest();
+    if (nav) { if (name && e.resultingClientId) byClient.set(e.resultingClientId, name); e.waitUntil(check()); }
+    // (caches.match with cacheName doesn't recreate a generation that was just replaced, the way caches.open would)
+    const hit = name && (await caches.match(nav ? "/" : url.href === CDN ? CDN : url.pathname, { cacheName: name }));
+    return hit || fetch(req);
+  })());
+});
 
 // ---------- Decrypting an encrypted message's text, here on the phone ----------
 // The same steps as src/lib/e2ee.js (open the chat key copy locked for this device, then the message), kept short
 // because a service worker can't import the app's modules. The server never sees the text.
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
 const te = new TextEncoder();
-async function decryptNote(e, priv) {
+async function decryptNote(e, priv, raw) {
   const s = crypto.subtle, EC = { name: "ECDH", namedCurve: "P-256" };
-  const peer = await s.importKey("raw", unb64(e.key.by), EC, false, []);
-  const hk = await s.importKey("raw", await s.deriveBits({ name: "ECDH", public: peer }, priv, 256), "HKDF", false, ["deriveKey"]);
-  const wk = await s.deriveKey({ name: "HKDF", hash: "SHA-256", salt: unb64(e.key.salt), info: te.encode(`4dm-wrap-v1|${e.cid}|${e.kv}|${e.device}`) },
-    hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-  const raw = await s.decrypt({ name: "AES-GCM", iv: unb64(e.key.iv) }, wk, unb64(e.key.wrapped));
+  if (!raw) {
+    const peer = await s.importKey("raw", unb64(e.key.by), EC, false, []);
+    const hk = await s.importKey("raw", await s.deriveBits({ name: "ECDH", public: peer }, priv, 256), "HKDF", false, ["deriveKey"]);
+    const wk = await s.deriveKey({ name: "HKDF", hash: "SHA-256", salt: unb64(e.key.salt), info: te.encode(`4dm-wrap-v1|${e.cid}|${e.kv}|${e.device}`) },
+      hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    raw = await s.decrypt({ name: "AES-GCM", iv: unb64(e.key.iv) }, wk, unb64(e.key.wrapped));
+  }
   const ck = await s.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
   const pt = await s.decrypt({ name: "AES-GCM", iv: unb64(e.iv), additionalData: te.encode(`4dm-msg-v1|${e.cid}|${e.id}|${e.author}|${e.kv}`) }, ck, unb64(e.ct));
   return new TextDecoder().decode(pt);
@@ -23,18 +85,33 @@ self.decryptNote = decryptNote;
 // This device's private key, from the app's IndexedDB (kept per account; the push names the device), and whether
 // the key copy was locked by a device the app has already checked belongs to someone in your chats. The push comes
 // from the server, so a copy from any other device isn't trusted: the notification just says "New message".
-function deviceFor(id, by) {
+// First choice: the chat key the app already opened and checked, kept as plain bytes (see e2ee.js; Safari can't read
+// a CryptoKey from a service worker). Otherwise the device key, which works in other browsers.
+function keysFor(e) {
   return new Promise((ok) => {
-    const r = indexedDB.open("4dm-e2ee", 2);
-    r.onupgradeneeded = () => { for (const n of ["device", "trusted"]) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
-    r.onerror = () => ok(null);
+    const r = indexedDB.open("4dm-e2ee", 3);
+    r.onupgradeneeded = () => { for (const n of ["device", "trusted", "chat"]) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); };
+    r.onerror = () => ok({});
     r.onsuccess = () => {
-      const t = r.result.transaction(["device", "trusted"]), all = t.objectStore("device").getAll(), trusted = t.objectStore("trusted").get(by);
-      t.oncomplete = () => { r.result.close(); ok(trusted.result ? all.result.find((d) => d.id === id)?.priv || null : null); };
-      t.onerror = () => { r.result.close(); ok(null); };
+      const t = r.result.transaction(["chat"]), chat = t.objectStore("chat").get(`${e.cid}:${e.kv}`);
+      t.oncomplete = () => {
+        if (chat.result || !e.key?.by) { r.result.close(); return ok({ raw: chat.result }); }
+        try {
+          const t2 = r.result.transaction(["device", "trusted"]), all = t2.objectStore("device").getAll(), trusted = t2.objectStore("trusted").get(e.key.by);
+          t2.oncomplete = () => { r.result.close(); ok({ priv: trusted.result ? all.result.find((d) => d.id === e.device)?.priv : null }); };
+          t2.onerror = () => { r.result.close(); ok({}); };
+        } catch { r.result.close(); ok({}); }
+      };
+      t.onerror = () => { r.result.close(); ok({}); };
     };
   });
 }
+/** The text of an encrypted message in a push, or null if this device can't open it. */
+async function noteText(e) {
+  const { raw, priv } = await keysFor(e);
+  return raw || priv ? decryptNote(e, priv, raw) : null;
+}
+self.noteText = noteText;
 
 self.addEventListener("push", (e) => {
   let n;
@@ -42,8 +119,7 @@ self.addEventListener("push", (e) => {
   e.waitUntil((async () => {
     if (n.enc) {
       try {
-        const priv = await deviceFor(n.enc.device, n.enc.key?.by);
-        const text = priv && (await decryptNote(n.enc, priv));
+        const text = await noteText(n.enc);
         // The server wrote "New message" in its place; swap in the real text (a function, so "$&" in it stays as typed).
         if (text) n.body = n.body.replace(/New message$/, () => (text.length > 140 ? text.slice(0, 139) + "…" : text));
       } catch {} // couldn't decrypt here: "New message" stays

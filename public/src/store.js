@@ -5,7 +5,8 @@ import { takeHandoff } from "./leaf.js";
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
-import { setupDevice, reveal, revealLast, seal, scheduleFill, onKeyCopy, onKeyVersion, onDevice, refreshChat } from "./secure.js";
+import { forgetChatKeys } from "./lib/e2ee.js";
+import { setupDevice, useSavedKeys, reveal, revealLast, seal, scheduleFill, onKeyCopy, onKeyVersion, onDevice, refreshChat } from "./secure.js";
 
 export const SUPABASE_URL = "https://vnserqkirzpuxnnqmouc.supabase.co";
 // A publishable key is meant to be public; row level security in the database is what protects data.
@@ -97,30 +98,71 @@ async function load(user) {
   for (const k of Object.keys(typingChans)) delete typingChans[k];
   hooks.reset.forEach((f) => f());
   Object.assign(S, blank(), { user, error: null, live: "connecting" });
-  if (!user) { S.status = "signedOut"; return notify(); }
-  S.status = "loading"; notify();
+  if (!user) { S.status = "signedOut"; forgetSnapshot(); return notify(); }
+  S.status = "loading";
+  // Instant start: the chat list as this device last saw it, while the server is asked for the latest.
+  await useSavedKeys();
+  if (seq !== loadSeq) return; // a newer start-up took over
+  const snap = readSnapshot(user.id);
+  if (snap) {
+    Object.assign(S, snap);
+    await Promise.all(Object.values(S.convos).map(revealLast));
+    if (seq !== loadSeq) return;
+    S.status = "ready";
+  }
+  notify();
   try {
+    // Everything at once; the profile decides what happens next.
+    const rest = Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), needExtras([user.id]),
+      // A device-key problem shouldn't keep you out of 4dm (Safety is where you'd fix it): sending just says why.
+      setupDevice().catch((e) => { S.encryptionError = e.message; })]);
+    rest.catch(() => {}); // awaited below, unless there's no profile yet
     const { data: me, error } = await sb.from("profiles").select(PROFILE).eq("id", user.id).maybeSingle();
     if (error) throw error;
     if (seq !== loadSeq) return;
     if (!me) { S.status = "needsProfile"; return notify(); }
     S.me = me; S.users[me.id] = me;
-    await Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), needExtras([me.id]),
-      // A device-key problem shouldn't keep you out of 4dm (Safety is where you'd fix it): sending just says why.
-      setupDevice().catch((e) => { S.encryptionError = e.message; })]);
+    await rest;
     if (seq !== loadSeq) return;
     await Promise.all(Object.values(S.convos).map(revealLast)); // the chat list's encrypted last messages
-    S.status = "ready";
+    S.status = "ready"; S.error = null;
     subscribe();
     joinOnline();
     sweep();
     hooks.ready.forEach((f) => f());
+    saveSnapshot();
   } catch (e) {
     if (seq !== loadSeq) return;
-    S.status = "error"; S.error = errText(e);
+    if (snap && S.status === "ready") { // keep showing the saved chat list, and try again
+      S.live = "down";
+      setTimeout(() => { if (seq === loadSeq) load(S.user); }, 8000);
+    } else { S.status = "error"; S.error = errText(e); }
   }
   notify();
 }
+
+// ---------- The saved chat list (instant start) ----------
+// Names, pictures, chats and unread counts, so 4dm can show your chats before the server answers. Message previews
+// are kept encrypted, the way the server sends them: they're opened with this device's own keys (see useSavedKeys).
+const SNAP = "4dm:snapshot";
+const SNAPPED = ["me", "settings", "users", "rel", "blocked", "convos", "topics", "tmembers", "members", "reads", "statuses", "extras"];
+function saveSnapshot() {
+  if (S.status !== "ready" || !S.user) return;
+  const convos = Object.fromEntries(Object.entries(S.convos).map(([id, c]) => {
+    const { last_body, last_locked, ...rest } = c;
+    return [id, c.last_ct ? rest : { ...rest, last_body }]; // only text that was never encrypted is kept as text
+  }));
+  try { localStorage.setItem(SNAP, JSON.stringify({ v: 1, uid: S.user.id, ...Object.fromEntries(SNAPPED.map((k) => [k, S[k]])), convos })); } catch {}
+}
+function readSnapshot(uid) {
+  try {
+    const { v, uid: who, ...snap } = JSON.parse(localStorage.getItem(SNAP) || "null") || {};
+    return v === 1 && who === uid ? snap : null;
+  } catch { return null; }
+}
+function forgetSnapshot() { try { localStorage.removeItem(SNAP); } catch {} }
+addEventListener("pagehide", saveSnapshot);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveSnapshot(); });
 export const retry = () => load(S.user);
 
 export const auth = {
@@ -132,14 +174,15 @@ export const auth = {
   /** scope "global" signs out every device on the account, not just this one. */
   signOut: async (scope = "local") => {
     for (const f of hooks.signOut) await Promise.resolve(f()).catch(() => {});
+    await forgetChatKeys().catch(() => {}); // the copies kept for notifications
     return sb.auth.signOut({ scope });
   },
 };
 
 // ---------- Profiles and people ----------
 const asking = new Set();
-async function needUsers(ids) {
-  const missing = [...new Set(ids)].filter((id) => id && !S.users[id] && !asking.has(id));
+async function needUsers(ids, fresh = false) {
+  const missing = [...new Set(ids)].filter((id) => id && (fresh || !S.users[id]) && !asking.has(id));
   if (!missing.length) return;
   missing.forEach((id) => asking.add(id));
   try {
@@ -268,7 +311,7 @@ async function loadInbox() {
   }
   await Promise.all(Object.values(convos).map(revealLast));
   S.convos = convos;
-  await needUsers(mem.data.map((m) => m.user_id).concat(inbox.data.map((c) => c.last_author), tmem.data.map((m) => m.user_id)));
+  await needUsers(mem.data.map((m) => m.user_id).concat(inbox.data.map((c) => c.last_author), tmem.data.map((m) => m.user_id)), true);
 }
 /** DMs and group chats, newest first. Topic chats live under their topic. */
 export const convoList = () => Object.values(S.convos).filter((c) => !c.topic_id).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));

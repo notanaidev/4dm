@@ -34,3 +34,7 @@ alter publication supabase_realtime add table public.dm_status;
 
 -- Saving a status is an upsert, whose update part also sets user_id; the "change own status" policy keeps it yours.
 grant update (user_id) on public.dm_status to authenticated;
+
+-- A status can be just an emoji (any emoji): the words are optional.
+alter table public.dm_status drop constraint dm_status_label_check;
+alter table public.dm_status add constraint dm_status_label_check check (char_length(btrim(label)) <= 40);

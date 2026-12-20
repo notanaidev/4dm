@@ -18,7 +18,7 @@ import { TopicHost, JoinPage, topicStart, rememberChat } from "./topics.js";
 import { convoTitle } from "../lib/format.js";
 import { IncomingCall, CallDock } from "./call.js";
 import { ringFor } from "../call.js";
-import { clearNotes } from "../push.js";
+import { clearNotes, updateReady } from "../push.js";
 
 export function App() {
   const s = useStore();
@@ -113,6 +113,9 @@ function Layout({ route }) {
 
 function NetBar() {
   const s = useStore();
+  const update = updateReady.use();
+  if (update && !s.call) return html`<div class="netbar update" role="status"><${Icon} name="seal" size=${16}/>A new version of 4dm is ready.
+    <button class="btn btn-sun sm" onClick=${() => location.reload()}>Reload</button></div>`;
   if (!s.online) return html`<div class="netbar" role="status"><${Icon} name="alert" size=${16}/>You're offline. Messages you send now won't go through until you reconnect.</div>`;
   if (s.live === "down") return html`<div class="netbar" role="status"><span class="spinner sm"/>Reconnecting…</div>`;
   return null;

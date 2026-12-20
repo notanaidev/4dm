@@ -1,6 +1,10 @@
 // Phone notifications for messages, calls and friend requests (Web Push).
 // The service worker (/sw.js) shows them; the dm-push function on Supabase sends them.
 import { S, rpc, notify, hooks } from "./store.js";
+import { signal } from "./ui/kit.js";
+
+/** True once the service worker has saved a newer version of 4dm: the app offers to reload. */
+export const updateReady = signal(false);
 import { go } from "./router.js";
 
 const VAPID_PUBLIC = "BJnvYwDTDgb633onP9Z7y4RO9laoUdpSNK5K-QKILbGwMXSMwKKJ2dD88hgpZdDSJ5aJ1BjN8j1xHFLyGzOO9Ek";
@@ -9,7 +13,8 @@ const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform 
 const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
 let reg = null;
-const ready = supported ? navigator.serviceWorker.register("/sw.js").then((r) => (reg = r)).catch(() => null) : Promise.resolve(null);
+// Registered everywhere it can be (it's also what makes 4dm start instantly), not just where notifications work.
+const ready = "serviceWorker" in navigator ? navigator.serviceWorker.register("/sw.js").then((r) => (reg = r)).catch(() => null) : Promise.resolve(null);
 S.push = "checking";
 
 /** "on" | "off" | "denied" | "install" (iPhone: add to Home Screen first) | "unsupported" | "checking" */
@@ -64,6 +69,7 @@ export function clearNotes(cid) {
 }
 
 // Tapping a notification while 4dm is already open: the service worker asks this page to go there.
-if (supported) navigator.serviceWorker.addEventListener("message", (e) => {
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
+  if (e.data?.updated) updateReady.set(true);
   if (typeof e.data?.open === "string" && e.data.open.startsWith("/#/")) go(e.data.open.slice(1));
 });

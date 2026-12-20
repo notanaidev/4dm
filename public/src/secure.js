@@ -18,17 +18,36 @@ export const previewsOn = () => { try { return localStorage.getItem("4dm:preview
 export function setPreviews(on) { try { localStorage.setItem("4dm:previews", on ? "1" : "0"); } catch {} notify(); }
 const k = (cid, ver) => `${cid}:${ver}`;
 
+/** Start-up, before the server answers: the chat keys this device already opened and checked (kept for notifications),
+ *  so the chat list and open chats can show their text straight away. */
+export async function useSavedKeys() {
+  raws = new Map(); // a new sign-in starts from this device's own keys
+  try { for (const [key, raw] of await E.loadChatKeys()) raws.set(key, raw); } catch {} // no IndexedDB: they come from the server
+}
+let devReady = null; // setupDevice() while it runs: sending waits for it
 /** Sign-in: find or make this browser's device key, then open every chat key locked for it. */
-export async function setupDevice() {
-  dev = null; raws = new Map(); pending = new Map(); versions = new Map();
+export function setupDevice() {
+  if (!devRunning) devRunning = devReady = setup().finally(() => { devRunning = null; }); // one at a time: two would make two devices
+  return devRunning;
+}
+let devRunning = null;
+async function setup() {
+  dev = null; pending = new Map(); versions = new Map();
   S.devices = {}; S.kver = {}; S.device = null;
   let d = null;
   try { d = await E.loadDevice(S.user.id); } catch { return; } // no IndexedDB (rare private modes): no encryption here
   if (d) {
-    const { data, error } = await sb.from("dm_devices").select("id,name,last_seen_at,removed_at").eq("id", d.id).maybeSingle();
+    // All at once: is this device still on the account, everyone's devices, and the key copies for this one.
+    const [{ data, error }, , copies] = await Promise.all([
+      sb.from("dm_devices").select("id,name,last_seen_at,removed_at").eq("id", d.id).maybeSingle(), loadDevices(), fetchKeys(d.id)]);
     if (error) throw new Error(errText(error)); // offline or signed out: keep the key, try again next time
     if (!data || data.removed_at) return removedHere(); // removed from your account (in Safety on another device)
     if (Date.now() - Date.parse(data.last_seen_at) > 864e5) sb.from("dm_devices").update({ last_seen_at: new Date().toISOString() }).eq("id", d.id).then(() => {});
+    dev = d; S.device = { id: d.id };
+    await useKeys(copies);
+    await revealOpen();
+    setTimeout(fill, 1500);
+    return;
   }
   if (!d) {
     const key = await E.newDeviceKey();
@@ -40,15 +59,20 @@ export async function setupDevice() {
   dev = d; S.device = { id: d.id };
   await loadDevices(); // first: copies are checked against these
   await loadKeys();
+  await revealOpen();
   setTimeout(fill, 1500);
 }
+// Chats opened from the saved list before the keys arrived: open what's now possible.
+const revealOpen = () => Promise.all(Object.keys(S.msgs).map(revealChat));
 
 let versions = new Map(); // "cid:version" -> { members } (who was in the chat when that key was made)
-async function loadKeys() {
-  const [{ data: copies }, { data: vers }] = await Promise.all([
-    sb.from("dm_keys").select("conversation_id,version,by_device,by_key,wrapped,iv,salt").eq("device_id", dev.id),
-    sb.from("dm_key_versions").select("conversation_id,version,members,devices,created_at"),
-  ]);
+async function loadKeys() { await useKeys(await fetchKeys(dev.id)); }
+const fetchKeys = (id) => Promise.all([
+  sb.from("dm_keys").select("conversation_id,version,by_device,by_key,wrapped,iv,salt").eq("device_id", id),
+  sb.from("dm_key_versions").select("conversation_id,version,members,devices,created_at"),
+]);
+// Copies are checked against the devices, so loadDevices() comes first.
+async function useKeys([{ data: copies }, { data: vers }]) {
   for (const v of vers || []) onKeyVersion({ new: v });
   await Promise.all((copies || []).map(addCopy));
 }
@@ -67,8 +91,10 @@ async function addCopy(c) {
   if (raws.has(k(c.conversation_id, c.version))) return;
   try {
     if (!await lockedByMember(c)) throw new Error("not locked by a member's device");
-    raws.set(k(c.conversation_id, c.version), await E.unwrap(c, dev.priv, c.conversation_id, c.version, dev.id));
-    E.trustKey(c.by_key).catch(() => {}); // so notifications can check it too
+    const raw = await E.unwrap(c, dev.priv, c.conversation_id, c.version, dev.id);
+    raws.set(k(c.conversation_id, c.version), raw);
+    E.keepChatKey(c.conversation_id, c.version, raw).catch(() => {}); // so notifications can show the text
+    E.trustKey(c.by_key).catch(() => {});
   } catch (e) {
     console.warn("4dm: refused a chat key copy for this device:", e.message, c.conversation_id, c.version);
     // Drop it, so a member's device can hand over a good one (a bad copy would otherwise block it for good).
@@ -116,6 +142,7 @@ async function revealChat(cid) {
 /** Encrypt text for a chat: { ct, iv, kv }. Makes a new chat key first if the chat has none, or if anyone left
  *  or had a device removed since the current one was made. */
 export async function seal(cid, id, text) {
+  if (!dev && devReady) await devReady.catch(() => {}); // opened from the saved chat list: still setting up
   if (!dev) throw new Error("This browser can't keep encryption keys, so it can't send messages. Try another browser, or leave private browsing.");
   const kv = await currentKey(cid);
   return E.seal(raws.get(k(cid, kv)), text, { cid, id, author: S.user.id, kv });
@@ -147,6 +174,7 @@ async function makeKey(cid, ver, members) {
     throw new Error(error.message);
   }
   raws.set(k(cid, ver), raw);
+  E.keepChatKey(cid, ver, raw).catch(() => {});
   S.kver[cid] = { conversation_id: cid, version: ver, members, devices: devices.map((d) => d.id).sort(), created_at: new Date().toISOString() };
 }
 const same = (a, b) => a.length === b.length && [...a].sort().every((x, i) => x === b[i]);
@@ -199,7 +227,7 @@ export function onDevice({ eventType, new: n, old: o }) {
 /** This device was removed from the account: forget its key and sign out here, so it can't quietly come back.
  *  (A thief with the session would skip this; "Sign out everywhere" also ends every session on the server.) */
 async function removedHere() {
-  try { await E.forgetDevice(S.user.id); } catch {}
+  try { await E.forgetDevice(S.user.id); await E.forgetChatKeys(); } catch {}
   dev = null;
   await sb.auth.signOut({ scope: "local" });
   toast("This device was removed from your 4dm account. Sign in again to use 4dm here.", "error");

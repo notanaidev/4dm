@@ -6,6 +6,23 @@ separate app from 4leaf, but it uses the same accounts: you sign in with your
 
 Live: https://4dm.pages.dev
 
+## Starting instantly
+
+- `index.html` lists every module as `<link rel="modulepreload">`, so the browser fetches them all at once. After
+  adding or removing a module, run `node scripts/preload.js` (`--check` says whether the list is current).
+- The service worker keeps the app's files (everything `index.html` lists, plus supabase-js) as one saved copy and
+  starts 4dm from it. Each open checks the files in the background; if anything changed, a new copy is saved and
+  4dm offers to reload. So after a deploy, the first open still shows the old version for that one visit.
+- 4dm remembers the chat list (names, pictures, chats, unread counts) on the device and shows it straight away while
+  the server is asked for the latest. Message previews are stored encrypted, as the server sends them, and opened
+  with the chat keys this device already holds. Signing out deletes it.
+
+## Notifications
+
+Phones show the message text: 4dm keeps the chat keys it has opened and checked in IndexedDB as plain bytes (Safari
+can't read the device's own key inside a service worker), and the service worker decrypts the push with them. The
+server still only ever sends ciphertext. Signing out deletes the kept keys.
+
 ## 4leaf and 4dm
 
 4leaf's DMs buttons open 4dm already signed in, and the clover at the top of 4dm's rail goes back to the 4leaf

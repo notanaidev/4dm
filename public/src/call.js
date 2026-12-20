@@ -197,7 +197,7 @@ export async function toggleShare() {
   t.contentHint = "detail"; // keep text sharp rather than motion smooth
   t.onended = () => { if (S.call === c && c.screen === t) stopShare(c); }; // the browser's own "Stop sharing" button
   c.screen = t;
-  c.upright = isIPad() ? upright(t) : null;
+  c.upright = isIPad() ? upright(t, c) : null;
   c.screenStream = new MediaStream([c.upright?.out || t]);
   await setVideo(outVideo(c));
   sendState(); notify();
@@ -235,7 +235,7 @@ export function turnShare() {
 // iPad screen capture arrives in the iPad's own portrait layout even when it's held sideways, so the picture
 // comes out turned 90°. Redraw it onto a canvas the way up the screen is, and share that instead.
 // shortcut: guesses the turn from screen.orientation.angle; turnShare() covers iPads where the guess is wrong.
-function upright(t) {
+function upright(t, c) {
   const v = document.createElement("video");
   v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([t]); v.play().catch(() => {});
   const cv = document.createElement("canvas"), g = cv.getContext("2d");
@@ -246,7 +246,10 @@ function upright(t) {
     if (!w || !h) return;
     const turned = (innerWidth > innerHeight) !== (w > h); // picture and screen disagree on which side is long
     const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
-    const rot = ((turned ? 360 - angle : 0) + turnExtra) % 360;
+    // Undo the iPad's turn. Some iPads report 0° while held sideways; your screenshot needed a quarter turn back then.
+    const rot = ((turned ? (angle === 270 ? 90 : 270) : 0) + turnExtra) % 360;
+    const info = `${w}×${h} · ${innerWidth}×${innerHeight} · ${angle}° · turn ${rot}°`;
+    if (info !== c.info) { c.info = info; notify(); }
     const side = rot % 180 !== 0, W = side ? h : w, H = side ? w : h;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     g.setTransform(1, 0, 0, 1, W / 2, H / 2); g.rotate(rot * Math.PI / 180); g.drawImage(v, -w / 2, -h / 2);

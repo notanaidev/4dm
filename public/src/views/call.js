@@ -59,12 +59,12 @@ function Media({ stream, video, muted, mirror }) {
     : html`<audio ref=${ref} autoplay muted=${muted}/>`;
 }
 
-function Tile({ user, stream, cam, mic, me, state, mirror, screen }) {
+function Tile({ user, stream, cam, mic, me, state, mirror, screen, info }) {
   const showVideo = (cam || screen) && stream?.getVideoTracks().some((t) => t.readyState === "live" && (me || !t.muted));
   const note = state === "connecting" ? "Connecting…" : state === "reconnecting" ? "Reconnecting…" : state === "failed" ? "Couldn't connect" : screen ? "sharing screen" : "";
   return html`<figure class=${"tile" + (showVideo ? " has-video" : "") + (screen && showVideo ? " screen" : "")}>
     ${showVideo ? html`<${Media} stream=${stream} video mirror=${mirror && !screen}/>` : html`<${Avatar} user=${user} size=${72}/>`}
-    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}</figcaption>
+    <figcaption>${!mic && html`<${Icon} name="micOff" size=${14} fill/>`}${me ? "You" : displayName(user)}${note && html`<span class="tile-note">· ${note}</span>`}${info && html`<span class="tile-note"> (${info})</span>`}</figcaption>
   </figure>`;
 }
 
@@ -88,7 +88,7 @@ export function CallStage({ c }) {
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1}>
       ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state}/>`)}
-      <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} me mirror=${call.facing === "user"}/>
+      <${Tile} user=${s.me} stream=${call.screenStream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} me mirror=${call.facing === "user"}/>
     </div>`}
     ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream}/>`)}
     <${Controls} call=${call}/>

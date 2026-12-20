@@ -31,3 +31,6 @@ grant select on public.dm_status to authenticated;
 grant insert (user_id, emoji, label, expires_at, updated_at), update (emoji, label, expires_at, updated_at) on public.dm_status to authenticated;
 
 alter publication supabase_realtime add table public.dm_status;
+
+-- Saving a status is an upsert, whose update part also sets user_id; the "change own status" policy keeps it yours.
+grant update (user_id) on public.dm_status to authenticated;

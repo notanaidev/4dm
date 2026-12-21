@@ -10,6 +10,16 @@ import { usernameProblem } from "../lib/format.js";
 // 4leaf's own wordmark (clover, green 4) with "DMs" beside it.
 export const Logo = ({ big }) => html`<span class=${"logo" + (big ? " big" : "")} role="img" aria-label="4leaf DMs"><span class="logo-in" aria-hidden="true"><${Icon} name="clover" size=${big ? 40 : 24}/><span class="logo-word"><span>4</span>leaf</span><span class="logo-dms">DMs</span></span></span>`;
 
+// Bound the time a form stays busy if the connection stops responding.
+async function withFormTimeout(request) {
+  let timer;
+  try {
+    return await Promise.race([request, new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ error: { message: "The request took too long. Check your connection and try again." } }), 20000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 export function AuthScreen() {
   const [mode, setMode] = useState("signin"); // signin | signup
   const [email, setEmail] = useState("");
@@ -34,7 +44,7 @@ export function AuthScreen() {
   const forgot = async () => {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setMsg({ text: "Enter your email above first.", tone: "error" });
     setBusy(true);
-    const { error } = await auth.reset(email.trim()).catch((err) => ({ error: err }));
+    const { error } = await withFormTimeout(auth.reset(email.trim()).catch((err) => ({ error: err })));
     setBusy(false);
     setMsg(error ? { text: errText(error), tone: "error" } : { text: "Check your inbox for a link to set a new password.", tone: "success" });
   };
@@ -116,7 +126,7 @@ export function ResetPassword() {
     e.preventDefault();
     if (pw.length < 6) return setError("At least 6 characters.");
     setBusy(true);
-    const { error: err } = await auth.setPassword(pw).catch((x) => ({ error: x }));
+    const { error: err } = await withFormTimeout(auth.setPassword(pw).catch((x) => ({ error: x })));
     setBusy(false);
     if (err) return setError(errText(err));
     recovery.set(false); setPw(""); toast("Password updated");

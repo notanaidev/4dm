@@ -3,7 +3,8 @@ import { useState, useEffect } from "./vendor/preact-htm.js";
 
 export function parse(hash = location.hash) {
   const [path, qs = ""] = hash.replace(/^#\/?/, "").split("?");
-  const [name = "", param] = path.split("/").map(decodeURIComponent);
+  const decode = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
+  const [name = "", param] = path.split("/").map(decode);
   return { name, param, query: Object.fromEntries(new URLSearchParams(qs)) };
 }
 export const go = (path) => { location.hash = path; };

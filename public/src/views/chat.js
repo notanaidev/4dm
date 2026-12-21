@@ -33,15 +33,22 @@ export function ChatPage({ cid }) {
   useEffect(() => { if (c) openChat(cid); return () => closeChat(cid); }, [cid, !!c]);
   useEffect(() => { setReply(null); setEditing(null); }, [cid]);
 
+  const other = c ? dmOther(c) : null;
+  const blocked = other && s.blocked[other];
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setClosed(false);
+    if (other && !blocked) canPost(cid).then((ok) => { if (active) setClosed(!ok); }, () => {});
+    return () => { active = false; };
+  }, [cid, other, blocked, s.rel[other]?.state]);
   if (!c) return html`<section class="page"><${Empty} icon="chat" title="Chat not found" text="It may have been deleted, or you're no longer in it.">
     <button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`;
 
   // Groups and topic chats both show members; a topic chat's people and settings belong to its topic.
-  const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), group = c.kind !== "dm", topic = c.topic_id && s.topics[c.topic_id];
+  const title = convoTitle(c, s.users, s.user.id), group = c.kind !== "dm", topic = c.topic_id && s.topics[c.topic_id];
   const invite = () => (topic ? openTopic({ mode: "invite", tid: topic.id }) : openPicker({ mode: "add", cid }));
-  const blocked = other && s.blocked[other];
-  const [closed, setClosed] = useState(false); // a DM you can no longer send in
-  useEffect(() => { setClosed(false); if (other && !blocked) canPost(cid).then((ok) => setClosed(!ok)); }, [cid, other, blocked, s.rel[other]?.state]);
+
   const toggleMembers = () => {
     if (matchMedia("(max-width: 1099px)").matches) return setMembersSheet(true);
     setMembers(!members);

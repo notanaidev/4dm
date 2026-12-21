@@ -12,6 +12,22 @@ const GEN = "4dm-app-", DONE = BASE + "__complete";
 const CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js";
 const APP = /^($|index\.html$|src\/|styles\/|fonts\/|theme\.js$|icon|apple-touch-icon|manifest\.webmanifest$)/; // relative to BASE
 const byClient = new Map(); // page -> the generation it was opened from
+const PINS = "4dm-client-pins-" + BASE;
+const pinURL = (id) => new URL(BASE + "__client/" + encodeURIComponent(id), location.origin).href;
+async function clientPin(id) {
+  if (!id) return null;
+  if (byClient.has(id)) return byClient.get(id);
+  const saved = await (await caches.open(PINS)).match(pinURL(id));
+  if (!saved) return null;
+  const name = await saved.text();
+  byClient.set(id, name);
+  return name;
+}
+async function pinClient(id, name) {
+  if (!id || !name) return;
+  byClient.set(id, name);
+  await (await caches.open(PINS)).put(pinURL(id), new Response(name));
+}
 const filesIn = (html) => [BASE, ...new Set([...html.matchAll(/(?:href|src)="([^"#?]+)"/g)].map((m) => m[1])
   .map((u) => (u === CDN ? u : /^(https?:|\/)/.test(u) ? null : APP.test(u) ? BASE + u : null)).filter(Boolean))];
 
@@ -42,7 +58,19 @@ function check() {
     const name = GEN + Date.now(), c = await caches.open(name);
     for (const f of got) await c.put(f.u, new Response(f.body, { headers: f.headers }));
     await c.put(DONE, new Response("1"));
-    for (const k of await caches.keys()) if (k.startsWith(GEN) && k !== name) await caches.delete(k);
+    // Retain generations used by open tabs. A restarted worker may not know every client yet.
+    const windows = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+      .filter((w) => w.url.startsWith(self.registration.scope));
+    const pins = await Promise.all(windows.map((w) => clientPin(w.id)));
+    if (pins.every(Boolean)) {
+      const used = new Set([name, ...pins]);
+      for (const k of await caches.keys()) if (k.startsWith(GEN) && !used.has(k)) await caches.delete(k);
+      for (const id of byClient.keys()) if (!windows.some((w) => w.id === id)) byClient.delete(id);
+      const pinCache = await caches.open(PINS);
+      for (const req of await pinCache.keys()) {
+        if (!windows.some((w) => pinURL(w.id) === req.url)) await pinCache.delete(req);
+      }
+    }
     if (current) for (const w of await self.clients.matchAll({ type: "window" })) w.postMessage({ updated: true });
   })().catch(() => {}).finally(() => { checking = null; }));
 }
@@ -57,9 +85,9 @@ self.addEventListener("fetch", (e) => {
   const mine = url.href === CDN || (rel !== null && !url.search && APP.test(rel));
   if (!mine || (nav && rel !== "" && rel !== "index.html")) return;
   e.respondWith((async () => {
-    let name = nav ? null : byClient.get(e.clientId);
+    let name = nav ? null : await clientPin(e.clientId);
     if (!name) name = await newest();
-    if (nav) { if (name && e.resultingClientId) byClient.set(e.resultingClientId, name); e.waitUntil(check()); }
+    if (nav) { await pinClient(e.resultingClientId, name); e.waitUntil(check()); }
     // (caches.match with cacheName doesn't recreate a generation that was just replaced, the way caches.open would)
     const hit = name && (await caches.match(nav ? BASE : url.href === CDN ? CDN : url.pathname, { cacheName: name }));
     return hit || fetch(req);

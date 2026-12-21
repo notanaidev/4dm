@@ -75,7 +75,12 @@ export function errText(e) {
 
 // ---------- Starting up and signing in ----------
 let loadSeq = 0, channel = null;
+let bootFailed = false;
 export async function boot() {
+  try { await start(); }
+  catch (e) { bootFailed = true; S.status = "error"; S.error = errText(e); notify(); }
+}
+async function start() {
   if (!sb) { S.status = "error"; S.error = "4leaf DMs couldn't load. Refresh the page."; return notify(); }
   addEventListener("online", () => { S.online = true; notify(); });
   addEventListener("offline", () => { S.online = false; notify(); });
@@ -87,7 +92,8 @@ export async function boot() {
   });
   // Opened from 4leaf: sign in with the one-time code it sent (see leaf.js).
   handoff = await takeHandoff();
-  const { data } = await sb.auth.getSession();
+  const { data, error } = await sb.auth.getSession();
+  if (error) throw error;
   if (loadSeq === 0) await load(data.session?.user || null);
 }
 /** What happened when 4leaf opened 4dm (null if it didn't): read once by the screens that say so. */
@@ -181,7 +187,18 @@ function readSnapshot(uid) {
 function forgetSnapshot() { savedMsgs = {}; try { localStorage.removeItem(SNAP); localStorage.removeItem(SNAP + ":msgs"); } catch {} }
 addEventListener("pagehide", saveSnapshot);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveSnapshot(); });
-export const retry = () => load(S.user);
+export const retry = async () => {
+  if (!sb) { location.reload(); return; }
+  S.status = "loading"; S.error = null; notify();
+  try {
+    if (bootFailed) {
+      bootFailed = false;
+      const { data, error } = await sb.auth.getSession();
+      if (error) throw error;
+      await load(data.session?.user || null);
+    } else await load(S.user);
+  } catch (e) { bootFailed = true; S.status = "error"; S.error = errText(e); notify(); }
+};
 
 export const auth = {
   signIn: (email, password) => sb.auth.signInWithPassword({ email, password }),
@@ -399,7 +416,7 @@ export function markRead(cid, fresh = false) {
 }
 
 // ---------- Messages ----------
-const byTime = (a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || a.created_at.localeCompare(b.created_at);
+const byTime = (a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
 function put(cid, rows) {
   const box = S.msgs[cid];
   if (!box) return;
@@ -427,17 +444,20 @@ export async function loadMessages(cid, older = false) {
   const box = (S.msgs[cid] ||= { list: [], more: true, loading: false, error: null });
   if (box.loading || (older && !box.more)) return;
   box.loading = true; box.error = null; notify();
-  let q = sb.from("dm_messages").select(MSG).eq("conversation_id", cid).order("created_at", { ascending: false }).limit(PAGE);
-  const oldest = box.list.find((m) => !m.pending);
-  if (older && oldest) q = q.lt("created_at", oldest.created_at);
-  const { data, error } = await q;
-  box.loading = false;
-  if (error) { box.error = errText(error); return notify(); }
-  await Promise.all(data.map(reveal));
-  put(cid, data);
-  box.more = data.length === PAGE;
-  await Promise.all([loadReactions(data.map((m) => m.id)), needUsers(data.map((m) => m.author_id))]);
-  notify();
+  try {
+    let q = sb.from("dm_messages").select(MSG).eq("conversation_id", cid)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(PAGE);
+    const oldest = box.list.find((m) => !m.pending);
+    if (older && oldest) q = q.or(`created_at.lt.${oldest.created_at},and(created_at.eq.${oldest.created_at},id.lt.${oldest.id})`);
+    const { data, error } = await q;
+    if (error) throw error;
+    const rows = data || [];
+    await Promise.all(rows.map(reveal));
+    put(cid, rows);
+    box.more = rows.length === PAGE;
+    await Promise.allSettled([loadReactions(rows.map((m) => m.id)), needUsers(rows.map((m) => m.author_id))]);
+  } catch (e) { box.error = errText(e); }
+  finally { box.loading = false; notify(); }
 }
 async function loadReactions(ids) {
   for (let i = 0; i < ids.length; i += 100) {

@@ -3,7 +3,8 @@
 // Run after adding or removing a module: node scripts/preload.js   (node scripts/preload.js --check fails if it's stale)
 import fs from "node:fs";
 import path from "node:path";
-const __dirname = path.dirname(new URL(import.meta.url).pathname);
+import { fileURLToPath } from "node:url";
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(__dirname, "..", "public"), seen = new Set();
 (function walk(file) {
   if (seen.has(file)) return;
@@ -14,7 +15,8 @@ const pub = path.join(__dirname, "..", "public"), seen = new Set();
 })("src/main.js");
 const links = [...seen].sort().map((f) => `  <link rel="modulepreload" href="${f}">`).join("\n");
 const index = path.join(pub, "index.html"), html = fs.readFileSync(index, "utf8");
-const block = `  <!-- preload:start (written by scripts/preload.js) -->\n${links}\n  <!-- preload:end -->`;
+const block = `  <!-- preload:start (written by scripts/preload.js) -->\n${links}\n  <!-- preload:end -->`
+  .replaceAll("\n", html.includes("\r\n") ? "\r\n" : "\n");
 const next = html.replace(/  <!-- preload:start[\s\S]*?preload:end -->/, block);
 if (process.argv.includes("--check")) {
   if (next !== html) { console.error("index.html's module list is out of date: run node scripts/preload.js"); process.exit(1); }

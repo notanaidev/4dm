@@ -38,8 +38,7 @@ use them. Keep that in mind when changing how 4leaf shows user content.
 
 The old address, 4dm.pages.dev, now hands that device's chat keys to your other devices (including 4dm inside
 4leaf) and then sends you there. Older messages show as locked on a new device until some device that has their
-keys opens 4dm, so open the old 4dm app once after trying the new one. (`dm-handoff` and `leaf.js`'s handoff
-are left for links from older 4leaf versions.)
+keys opens 4dm, so open the old 4dm app once after trying the new one.
 
 ## Privacy and security
 
@@ -130,8 +129,11 @@ Icons are Phosphor (bold, with solid versions for active states).
 
 ```sh
 npm run dev     # http://localhost:8788
-npm test        # unit tests for the formatting and grouping helpers
+npm test        # unit tests: formatting, routes, and the encryption (lock, open, refuse tampering)
 ```
+
+After changing the message rules in the database, run `supabase/checks.sql` in the Supabase SQL editor: it
+rolls everything back and shows one row per check (send, reply, refused fake replies and impersonation).
 
 Local runs talk to the live Supabase project, so you need a real 4leaf account.
 

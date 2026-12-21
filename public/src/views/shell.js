@@ -1,6 +1,6 @@
 // App frame: picks the screen for the account's state, then lays out the chat list beside the page.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
-import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S, chats, takeHandoffResult } from "../store.js";
+import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S, chats } from "../store.js";
 import { useRoute, go, parse } from "../router.js";
 import { Toasts, ConfirmHost, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -40,13 +40,6 @@ export function App() {
     removedFromTopic.set(undefined);
     if (route.name === "c" || route.name === "t") go("#/");
   }, [leftTopic]);
-
-  // Opened from 4leaf while signed in to 4dm as someone else: say why 4dm didn't switch.
-  useEffect(() => {
-    if (s.status !== "ready") return;
-    if (takeHandoffResult() === "otherAccount")
-      toast(`You're signed in to DMs as @${S.me?.username}, so DMs stayed on that account. To switch, sign out in Settings.`);
-  }, [s.status]);
 
   let screen;
   if (s.status === "loading") screen = html`<${Starting}/>`;

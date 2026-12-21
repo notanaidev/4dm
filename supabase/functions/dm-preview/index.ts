@@ -96,7 +96,10 @@ function parse(html: string, base: URL) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  // verify_jwt is on, so only signed-in people get here.
+  // verify_jwt also lets the public anon key through, so check for a real signed-in person.
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer /i, "");
+  const { data: { user } } = await db.auth.getUser(token).catch(() => ({ data: { user: null } }));
+  if (!user) return json({ error: "Sign in first." }, 401);
   const { url } = await req.json().catch(() => ({}));
   if (typeof url !== "string" || url.length > 2048 || !/^https?:\/\//i.test(url)) return json({ error: "Bad link" }, 400);
 

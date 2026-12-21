@@ -1,7 +1,6 @@
 // 4dm's data layer. Accounts, chats and live updates come from Supabase (4leaf's project, dm_* tables);
 // attachments go straight from the browser to Cloudinary through the dm-media function.
 // Screens read state with useStore() and change things only through `store.*`.
-import { takeHandoff } from "./leaf.js";
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
@@ -90,15 +89,10 @@ async function start() {
     // Supabase calls this inside its own lock: start loading afterwards.
     if ((session?.user?.id || null) !== (S.user?.id || null)) setTimeout(() => load(session?.user || null), 0);
   });
-  // Opened from 4leaf: sign in with the one-time code it sent (see leaf.js).
-  handoff = await takeHandoff();
   const { data, error } = await sb.auth.getSession();
   if (error) throw error;
   if (loadSeq === 0) await load(data.session?.user || null);
 }
-/** What happened when 4leaf opened 4dm (null if it didn't): read once by the screens that say so. */
-export let handoff = null;
-export const takeHandoffResult = () => { const h = handoff; handoff = null; return h; };
 
 async function load(user) {
   const seq = ++loadSeq;
@@ -522,6 +516,8 @@ export function discard(cid, id) {
   const box = S.msgs[cid], m = box?.list.find((x) => x.id === id);
   if (!m) return;
   if (m.localURL) URL.revokeObjectURL(m.localURL);
+  // Its file may have uploaded before sending failed: remove it, or it stays stored with nothing using it.
+  if (m._uploaded) media({ action: "cancel", path: m._uploaded.path, kind: m._uploaded.kind }).catch(() => {});
   box.list = box.list.filter((x) => x !== m); notify();
 }
 async function deliver(cid, m) {
@@ -535,7 +531,10 @@ async function deliver(cid, m) {
     if (uploaded) Object.assign(row, { media_path: uploaded.path, media_kind: uploaded.kind, media_w: uploaded.w, media_h: uploaded.h });
     const data = await withFreshKey(cid, async () => {
       if (m.body) Object.assign(row, await seal(cid, m.id, m.body)); // only the encrypted text leaves this device
-      return sb.from("dm_messages").insert(row).select(MSG).single();
+      const res = await sb.from("dm_messages").insert(row).select(MSG).single();
+      // Already saved by an earlier try whose answer got lost (same id): that's a sent message, not a failure.
+      if (res.error?.code === "23505") return sb.from("dm_messages").select(MSG).eq("id", m.id).eq("author_id", S.user.id).single();
+      return res;
     });
     Object.assign(m, data, { body: m.body, pending: undefined, _file: undefined, _uploaded: undefined, progress: undefined });
     put(cid, [m]);

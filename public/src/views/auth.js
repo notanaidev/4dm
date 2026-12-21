@@ -1,7 +1,7 @@
 // Sign in, create an account, first-time username, and setting a new password from a reset link.
 // Accounts are 4leaf accounts: one email and password works in both apps.
 import { html, useState } from "../vendor/preact-htm.js";
-import { auth, createProfile, recovery, S, errText, takeHandoffResult } from "../store.js";
+import { auth, createProfile, recovery, S, errText } from "../store.js";
 import { leafURL } from "../leaf.js";
 import { Sheet, Field, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -25,8 +25,7 @@ export function AuthScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(() => (takeHandoffResult() === "failed"
-    ? { text: "4leaf couldn't sign you in here automatically. Sign in with your 4leaf email and password instead.", tone: "error" } : null)); // { text, tone }
+  const [msg, setMsg] = useState(null); // { text, tone }
   const signUp = mode === "signup";
 
   const submit = async (e) => {
@@ -34,9 +33,7 @@ export function AuthScreen() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setMsg({ text: "Enter a valid email address.", tone: "error" });
     if (password.length < 6) return setMsg({ text: "Passwords are at least 6 characters.", tone: "error" });
     setBusy(true); setMsg(null);
-    // Never spin forever: give up after 20 s with an error the person can act on.
-    const slow = new Promise((ok) => setTimeout(() => ok({ error: { message: "4leaf DMs couldn't reach the server. Check your connection and try again." } }), 20000));
-    const { data, error } = await Promise.race([(signUp ? auth.signUp(email.trim(), password) : auth.signIn(email.trim(), password)).catch((err) => ({ error: err })), slow]);
+    const { data, error } = await withFormTimeout((signUp ? auth.signUp(email.trim(), password) : auth.signIn(email.trim(), password)).catch((err) => ({ error: err })));
     setBusy(false);
     if (error) return setMsg({ text: errText(error), tone: "error" });
     if (signUp && !data.session) setMsg({ text: "Check your inbox and confirm your email, then sign in here.", tone: "success" });

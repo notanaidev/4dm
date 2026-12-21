@@ -56,7 +56,10 @@ Deno.serve(async (req) => {
     // An upload that never made it into a message (the send failed): the uploader removes it.
     const path = String(body.path || "");
     if (!new RegExp(`^4dm/${user.id}/[0-9a-f-]{36}$`).test(path)) return json({ error: "Not your file." }, 403);
-    const { count } = await db.from("dm_messages").select("id", { count: "exact", head: true }).eq("media_path", path);
+    // Count every message, not just the ones this person can still see (after leaving a group they see none of its).
+    const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const { count, error } = await admin.from("dm_messages").select("id", { count: "exact", head: true }).eq("media_path", path);
+    if (error) return json({ error: "Couldn't check that file." }, 500);
     if (count) return json({ error: "That file is in a message." }, 409);
     await destroy(path, resource(body.kind), timestamp);
     return json({ ok: true });

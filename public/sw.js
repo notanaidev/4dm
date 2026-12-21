@@ -58,18 +58,17 @@ function check() {
     const name = GEN + Date.now(), c = await caches.open(name);
     for (const f of got) await c.put(f.u, new Response(f.body, { headers: f.headers }));
     await c.put(DONE, new Response("1"));
-    // Retain generations used by open tabs. A restarted worker may not know every client yet.
+    // Keep the generations open tabs started on. A tab with no pin (opened before this worker took over) gets the
+    // newest files anyway (see the fetch handler), so it doesn't hold old ones back.
     const windows = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
       .filter((w) => w.url.startsWith(self.registration.scope));
     const pins = await Promise.all(windows.map((w) => clientPin(w.id)));
-    if (pins.every(Boolean)) {
-      const used = new Set([name, ...pins]);
-      for (const k of await caches.keys()) if (k.startsWith(GEN) && !used.has(k)) await caches.delete(k);
-      for (const id of byClient.keys()) if (!windows.some((w) => w.id === id)) byClient.delete(id);
-      const pinCache = await caches.open(PINS);
-      for (const req of await pinCache.keys()) {
-        if (!windows.some((w) => pinURL(w.id) === req.url)) await pinCache.delete(req);
-      }
+    const used = new Set([name, ...pins.filter(Boolean)]);
+    for (const k of await caches.keys()) if (k.startsWith(GEN) && !used.has(k)) await caches.delete(k);
+    for (const id of byClient.keys()) if (!windows.some((w) => w.id === id)) byClient.delete(id);
+    const pinCache = await caches.open(PINS);
+    for (const req of await pinCache.keys()) {
+      if (!windows.some((w) => pinURL(w.id) === req.url)) await pinCache.delete(req);
     }
     if (current) for (const w of await self.clients.matchAll({ type: "window" })) w.postMessage({ updated: true });
   })().catch(() => {}).finally(() => { checking = null; }));

@@ -124,7 +124,7 @@ create policy "see fellow members" on public.dm_members for select to authentica
 create policy "read messages" on public.dm_messages for select to authenticated using (public.dm_is_member(conversation_id));
 create policy "send messages" on public.dm_messages for insert to authenticated
   with check (author_id = (select auth.uid()) and kind = 'text' and public.dm_can_post(conversation_id)
-    and (reply_to is null or exists (select 1 from public.dm_messages r where r.id = reply_to and r.conversation_id = dm_messages.conversation_id)));
+    and (reply_to is null or exists (select 1 from public.dm_messages r where r.id = dm_messages.reply_to and r.conversation_id = dm_messages.conversation_id)));
 create policy "edit own messages" on public.dm_messages for update to authenticated
   using (author_id = (select auth.uid()) and kind = 'text') with check (author_id = (select auth.uid()));
 create policy "delete own messages" on public.dm_messages for delete to authenticated

@@ -75,12 +75,27 @@ export function errText(e) {
 // ---------- Starting up and signing in ----------
 let loadSeq = 0, channel = null;
 let bootFailed = false;
+// supabase-js didn't load: often an out-of-date service worker (it keeps the rules it was installed with). Fetch
+// the newest worker, give it a moment to take over, then reload. `once`: only the first time this session.
+async function reloadWithNewestWorker(once) {
+  try { if (once) { if (sessionStorage.getItem("4dm:reloaded")) return false; sessionStorage.setItem("4dm:reloaded", "1"); } } catch { return false; }
+  const reg = await navigator.serviceWorker?.getRegistration().catch(() => null);
+  if (reg) {
+    await reg.update().catch(() => {});
+    await new Promise((done) => { navigator.serviceWorker.addEventListener("controllerchange", done, { once: true }); setTimeout(done, 4000); });
+  }
+  location.reload();
+  return true;
+}
 export async function boot() {
   try { await start(); }
   catch (e) { bootFailed = true; S.status = "error"; S.error = errText(e); notify(); }
 }
 async function start() {
-  if (!sb) { S.status = "error"; S.error = "4leaf DMs couldn't load. Refresh the page."; return notify(); }
+  if (!sb) {
+    if (await reloadWithNewestWorker(true)) return; // once a session, by itself
+    S.status = "error"; S.error = "4leaf DMs couldn't load. Check your connection and try again."; return notify();
+  }
   addEventListener("online", () => { S.online = true; notify(); });
   addEventListener("offline", () => { S.online = false; notify(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.openCid) markRead(S.openCid, true); });
@@ -182,7 +197,7 @@ function forgetSnapshot() { savedMsgs = {}; try { localStorage.removeItem(SNAP);
 addEventListener("pagehide", saveSnapshot);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveSnapshot(); });
 export const retry = async () => {
-  if (!sb) { location.reload(); return; }
+  if (!sb) { await reloadWithNewestWorker(false); return; }
   S.status = "loading"; S.error = null; notify();
   try {
     if (bootFailed) {

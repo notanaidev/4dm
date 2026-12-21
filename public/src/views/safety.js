@@ -32,7 +32,7 @@ export function SafetyPage() {
     } catch (x) { toast(x.message, "error"); }
   };
   const remove = async (d) => {
-    if (!await confirmAction({ title: `Remove ${d.name}?`, text: "It stops getting notifications and can't read new messages. If it's still signed in, it signs itself out the next time it opens 4dm. If you think someone else has it, use Sign out everywhere.", confirm: "Remove device", danger: true })) return;
+    if (!await confirmAction({ title: `Remove ${d.name}?`, text: "It stops getting notifications and can't read new messages. If it's still signed in, it signs itself out the next time it opens DMs. If you think someone else has it, use Sign out everywhere.", confirm: "Remove device", danger: true })) return;
     removeDevice(d.id).then(() => toast("Device removed"), (x) => toast(x.message, "error"));
   };
 

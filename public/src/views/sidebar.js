@@ -1,4 +1,4 @@
-// The left columns (the home screen on phones): the topic rail, then either your DMs and groups
+// The chat column (the home screen on phones): your topics in a row, then either your DMs and groups
 // or the chats of the topic you're in, and you at the bottom.
 import { html, useState } from "../vendor/preact-htm.js";
 import { enablePush } from "../push.js";
@@ -6,10 +6,9 @@ import { useStore, convoList, dmOther, isOnline, statusOf } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { Logo } from "./auth.js";
 import { convoTitle, lastLine, displayName } from "../lib/format.js";
 import { openPicker, openSwitcher } from "./people.js";
-import { Rail, TopicSide, TopicBadge } from "./topics.js";
+import { TopicRow, TopicSide, TopicBadge } from "./topics.js";
 import { Mood, openStatus } from "./status.js";
 
 /** A DM shows the other person; a group shows its first two members overlapped. */
@@ -28,8 +27,11 @@ export function ConvoIcon({ c, size = 36 }) {
 export function Sidebar({ active, topic }) {
   const s = useStore();
   const t = topic && s.topics[topic];
-  return html`<div class="side-wrap"><${Rail} topic=${t ? t.id : null}/>
-    <nav class="sidebar" aria-label=${t ? `${t.name} chats` : "Chats"}>
+  return html`<div class="side-wrap">
+    <section class="sidebar" aria-label="Your chats">
+      <div class="side-title"><h1>4leaf DMs</h1>
+        <button class="new-chat" onClick=${() => openPicker({ mode: "new" })} aria-label="New message or group" title="New message or group"><${Icon} name="edit" size=${20}/></button></div>
+      <${TopicRow} topic=${t ? t.id : null}/>
       ${t ? html`<${TopicSide} t=${t} active=${active}/>` : html`<${HomeSide} active=${active}/>`}
       <${PushTip}/>
       <div class="me-bar">
@@ -40,37 +42,37 @@ export function Sidebar({ active, topic }) {
           ${statusOf(s.me.id) ? html`<span aria-hidden="true">${statusOf(s.me.id).emoji}</span>` : html`<${Icon} name="smile" size=${20}/>`}</button>
         <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20} fill=${active === "settings"}/></a>
       </div>
-    </nav></div>`;
+    </section></div>`;
 }
+
+const SHOW = { all: () => true, unread: (c) => c.unread > 0, groups: (c) => c.kind === "group" };
 
 function HomeSide({ active }) {
   const s = useStore();
-  const list = convoList();
+  const [show, setShow] = useState("all");
+  const all = convoList(), list = all.filter((c) => SHOW[show](c) || c.id === active); // the open chat stays listed
   const incoming = Object.values(s.rel).filter((r) => r.state === "incoming").length;
+  const chip = (k, label) => html`<button class=${"filter" + (show === k ? " on" : "")} aria-pressed=${String(show === k)} onClick=${() => setShow(k)}>${label}</button>`;
   return html`
     <div class="side-top">
-      <h1 class="side-title"><${Logo}/><span class="sr-only"> chats</span></h1>
-      <button class="find" onClick=${openSwitcher}><${Icon} name="search" size=${16}/>Find or start a chat</button>
+      <button class="find" onClick=${openSwitcher}><${Icon} name="search" size=${18}/>Find or start a chat</button>
+      <div class="filters">${chip("all", "All")}${chip("unread", "Unread")}${chip("groups", "Groups")}
+        <a href="#/friends" class=${"filter" + (active === "friends" ? " on" : "")} aria-current=${active === "friends" ? "page" : undefined}>Friends${incoming > 0 && html`<span class="badge"><span aria-hidden="true">${incoming}</span><span class="sr-only">, ${incoming} friend requests</span></span>`}</a></div>
     </div>
-    <div class="side-scroll">
-      <a href="#/friends" class=${"side-link" + (active === "friends" || active === "home" ? " on" : "")} aria-current=${active === "friends" ? "page" : undefined}>
-        <${Icon} name="friends" fill=${active === "friends" || active === "home"}/><span>Friends</span>${incoming > 0 && html`<span class="badge"><span aria-hidden="true">${incoming}</span><span class="sr-only">, ${incoming} friend requests</span></span>`}
-      </a>
-      <div class="side-head"><h2>Messages</h2>
-        <button class="icon-btn sm" onClick=${() => openPicker({ mode: "new" })} aria-label="New message or group" title="New message or group"><${Icon} name="plus" size=${18}/></button>
-      </div>
+    <nav class="side-scroll" aria-label="Chats">
       ${list.length ? html`<ul class="convo-list">${list.map((c) => {
         const title = convoTitle(c, s.users, s.user.id), other = dmOther(c), blocked = other && s.blocked[other];
         return html`<li key=${c.id}><a href=${"#/c/" + c.id} class=${"convo" + (active === c.id ? " on" : "") + (c.unread ? " unread" : "")}
             aria-current=${active === c.id ? "page" : undefined}>
-          <${ConvoIcon} c=${c}/>
+          <${ConvoIcon} c=${c} size=${48}/>
           <span class="convo-main"><b>${title}${c.kind === "dm" && !blocked && html` <${Mood} id=${other}/>`}${c.kind === "dm" && isOnline(dmOther(c)) ? html`<span class="sr-only">, online</span>` : ""}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
           ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`;
       })}</ul>`
+      : all.length ? html`<p class="side-note">${show === "unread" ? "Nothing unread. You're all caught up." : "No groups yet."}</p>`
       : html`<div class="side-empty"><p>No chats yet.</p><button class="btn btn-ghost sm" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${16}/>Add a friend</button></div>`}
-    </div>`;
+    </nav>`;
 }
 
 /** A one-time nudge to turn on notifications on this device. */

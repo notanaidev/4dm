@@ -207,13 +207,13 @@ function ProfileLook() {
 
 /** Dark, light, or whatever the device uses. Kept per device; theme.js applies it before the page draws. */
 function Appearance() {
-  const [theme, setTheme] = useState(() => { try { return localStorage.getItem("4dm:theme") || "dark"; } catch { return "dark"; } });
-  const pick = (v) => { try { localStorage.setItem("4dm:theme", v); } catch {} setTheme(v); window.applyTheme?.(); };
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem("myfyp_theme") || "dark"; } catch { return "dark"; } });
+  const pick = (v) => { try { localStorage.setItem("myfyp_theme", v); } catch {} setTheme(v); window.applyTheme?.(); };
   return html`<div class="card">
     <h2>Appearance</h2>
     <div class="setting"><div class="setting-text"><span class="setting-label">Theme</span>
-      <span class="setting-desc">"Match device" follows your phone or computer's dark mode. Set on each device.</span></div></div>
-    <${Segmented} label="Theme" value=${theme} onChange=${pick} options=${[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "auto", label: "Match device" }]}/>
+      <span class="setting-desc">"Match device" follows your phone or computer's dark mode. This changes the rest of 4leaf too.</span></div></div>
+    <${Segmented} label="Theme" value=${theme} onChange=${pick} options=${[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "Match device" }]}/>
     <button class="btn btn-ghost sm" onClick=${openTour}><${Icon} name="chat" size=${16}/>Take the tour again</button>
   </div>`;
 }

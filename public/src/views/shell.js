@@ -21,6 +21,7 @@ import { ringFor } from "../call.js";
 import { clearNotes, updateReady } from "../push.js";
 import { OLD_ADDRESS, HOME } from "../leaf.js";
 import { deviceReady, fill } from "../secure.js";
+import { drawNav } from "../nav.js";
 
 export function App() {
   const s = useStore();
@@ -40,6 +41,8 @@ export function App() {
     removedFromTopic.set(undefined);
     if (route.name === "c" || route.name === "t") go("#/");
   }, [leftTopic]);
+
+  useEffect(() => drawNav(OLD_ADDRESS || ["signedOut", "needsProfile", "error"].includes(s.status) ? "off" : route.name === "c" || route.name === "join" ? "chat" : "on"));
 
   let screen;
   if (s.status === "loading") screen = html`<${Starting}/>`;
@@ -86,9 +89,7 @@ function Moved() {
 function Starting() {
   return html`<div class="layout boot" aria-busy="true" aria-label="Opening 4leaf DMs">
     <div class="side-wrap">
-      <div class="rail"><span class="rail-item leaf"><span class="topic-badge leaf"><${Icon} name="clover" size=${26}/></span></span>
-        <span class="rail-item"><span class="topic-badge home"><${Icon} name="chat" size=${24}/></span></span></div>
-      <div class="sidebar"><div class="side-top"><div class="side-title"><${Logo}/></div><div class="find"><${Icon} name="search" size=${16}/>Find or start a chat</div></div>
+      <div class="sidebar"><div class="side-top"><div class="side-title"><h1>4leaf DMs</h1></div><div class="find"><${Icon} name="search" size=${16}/>Find or start a chat</div></div>
         <div class="side-scroll">${[0, 1, 2, 3].map((i) => html`<div class="boot-row" key=${i}><i/><span><b/><b/></span></div>`)}</div></div>
     </div>
     <main class="main desktop-only"/>
@@ -103,7 +104,7 @@ function useMedia(q) {
 
 function Layout({ route }) {
   const s = useStore();
-  const phone = useMedia("(max-width: 859px)");
+  const phone = useMedia("(max-width: 899px)");
   const name = route.name || "home";
   const chat = name === "c" ? route.param : null;
   // The topic on screen: the one a topic link names, or the one the open chat belongs to.
@@ -140,7 +141,6 @@ function Layout({ route }) {
     : name === "safety" ? html`<${SafetyPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;
   return html`<div class=${"layout view-" + name + (s.call && chat !== s.call.cid ? " has-dock" : "")}>
-    <a class="skip" href="#main" onClick=${(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
     ${!phone && html`<${Sidebar} active=${name === "c" ? route.param : name} topic=${topic}/>`}
     <main id="main" class="main" tabindex="-1"><${NetBar}/>${page}</main>
     ${hosts}${calls}

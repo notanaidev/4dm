@@ -66,7 +66,7 @@ export function useStore() {
 /** Plain-language error text for screens. */
 export function errText(e) {
   const m = e?.message || String(e || "");
-  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "Can't reach 4dm. Check your connection and try again.";
+  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return "Can't reach 4leaf. Check your connection and try again.";
   if (/row-level security|permission denied/i.test(m)) return "You can't do that here.";
   if (/JWT|not authenticated|Auth session missing/i.test(m)) return "Your sign-in ran out. Sign in again.";
   return m || "Something went wrong. Try again.";

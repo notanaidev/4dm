@@ -50,7 +50,7 @@ export function ChatPage({ cid }) {
   const invite = () => (topic ? openTopic({ mode: "invite", tid: topic.id }) : openPicker({ mode: "add", cid }));
 
   const toggleMembers = () => {
-    if (matchMedia("(max-width: 1099px)").matches) return setMembersSheet(true);
+    if (matchMedia("(max-width: 1279px)").matches) return setMembersSheet(true);
     setMembers(!members);
     try { localStorage.setItem("4dm:members", members ? "0" : "1"); } catch {}
   };
@@ -64,10 +64,10 @@ export function ChatPage({ cid }) {
       </button>
       <span class="head-end">
         <a class=${"seal-chip" + (encryptionReady() ? "" : " off")} href="#/safety" title=${encryptionReady() ? "End-to-end encrypted. See how it works" : "Encryption isn't set up on this device"}>
-          <${Icon} name="seal" size=${16}/><span>${encryptionReady() ? "Sealed" : "Not sealed here"}</span></a>
+          <${Icon} name="lock" size=${15}/><span>${encryptionReady() ? "Encrypted" : "Not encrypted here"}</span></a>
         <${CallButtons} c=${c}/>
-        ${group && html`<button class="icon-btn" onClick=${invite} aria-label=${topic ? `Invite people to ${topic.name}` : "Add friends to this group"} title=${topic ? "Invite people" : "Add friends"}><${Icon} name="userPlus" size=${20}/></button>
-          <button class=${"icon-btn" + (members ? " on" : "")} onClick=${toggleMembers} aria-label="Members" aria-pressed=${String(members)} title="Members"><${Icon} name="friends" size=${20}/></button>`}
+        ${group && html`<button class="icon-btn desktop-only" onClick=${invite} aria-label=${topic ? `Invite people to ${topic.name}` : "Add friends to this group"} title=${topic ? "Invite people" : "Add friends"}><${Icon} name="userPlus" size=${20}/></button>
+          <button class=${"icon-btn desktop-only" + (members ? " on" : "")} onClick=${toggleMembers} aria-label="Members" aria-pressed=${String(members)} title="Members"><${Icon} name="friends" size=${20}/></button>`}
         ${topic ? html`<${ChatMenu} c=${c} t=${topic}/>` : group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn desktop-only" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
       </span>
     </header>
@@ -242,7 +242,7 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
           c=${c} onReply=${onReply} editing=${editing === m.id} setEditing=${setEditing} jump=${jump} seen=${m.id === seenId}/>`)}
     </div>
     ${list.some((m) => m.locked === "waiting") && html`<p class="locked-note" role="note"><${Icon} name="lock" size=${14}/>
-      Some messages are waiting for their key. They unlock by themselves as soon as a device that has it (yours or someone's in this chat) opens 4dm.</p>`}
+      Some messages are waiting for their key. They unlock by themselves as soon as a device that has it (yours or someone's in this chat) opens DMs.</p>`}
     ${unseenBelow && html`<button class="new-below" onClick=${() => { scroller.current.scrollTop = scroller.current.scrollHeight; setUnseenBelow(false); }}>New messages <${Icon} name="next" size=${14}/></button>`}
     <div class="typing" aria-live="polite">${typers.length > 0 && html`<span class="dots" aria-hidden="true"><i/><i/><i/></span>${typingText(typers)}`}</div>
   </div>`;
@@ -257,7 +257,7 @@ function ChatStart({ c, title }) {
     <p>${c.kind === "channel" ? html`The start of <b>${title}</b> in ${s.topics[c.topic_id]?.name || "this topic"}.`
       : c.kind === "group" ? html`The start of the <b>${title}</b> group.`
       : html`The start of your messages with <b>${displayName(s.users[other])}</b>.`}</p>
-    <p class="enc-note"><span>This chat is sealed: messages are locked on your device, and only the people in it hold the key. <a class="link" href="#/safety">How it works</a></span></p>
+    <p class="enc-note"><span>This chat is end-to-end encrypted: messages are locked on your device, and only the people in it hold the key. <a class="link" href="#/safety">How it works</a></span></p>
   </div>`;
 }
 
@@ -309,7 +309,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
       <div class="msg-main">
         ${m.media_kind && html`<${Attachment} m=${m}/>`}
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
-          : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens 4dm."}>
+          : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens DMs."}>
             <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
           : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4leaf DMs doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}

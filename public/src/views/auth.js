@@ -53,7 +53,7 @@ export function AuthScreen() {
       <span class="hero-seal" aria-hidden="true"><${Icon} name="seal" size=${132}/></span>
       <p class="hero-line">Say anything.<br/>It's sealed.</p>
       <ul class="hero-points">
-        <li><${Icon} name="seal" size=${18}/><span><b>Sealed messages.</b> Locked on your phone before they're sent. Only the people in the chat hold the key.</span></li>
+        <li><${Icon} name="seal" size=${18}/><span><b>Encrypted messages.</b> Locked on your phone before they're sent. Only the people in the chat hold the key.</span></li>
         <li><${Icon} name="fingerprint" size=${18}/><span><b>App lock.</b> A passcode or Face ID, so a borrowed phone can't open your chats.</span></li>
         <li><${Icon} name="shield" size=${18}/><span><b>You choose who reaches you.</b> Messages, calls and group invites, enforced by the server.</span></li>
       </ul>

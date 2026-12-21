@@ -31,7 +31,11 @@ server still only ever sends ciphertext. Signing out deletes the kept keys.
 4dm lives inside 4leaf at **https://4leaf.pages.dev/dm/**. 4leaf's `functions/dm/[[path]].js` (a Cloudflare Pages
 Function) serves everything under `/dm/` from this project's deployment, 4dm.pages.dev, so pushing here still
 deploys 4dm. Inside 4leaf, 4dm uses 4leaf's own sign-in (same site, same session), its service worker is scoped to
-`/dm/`, and the clover at the top of the rail goes back to the 4leaf page you came from.
+`/dm/`, and the clover in the navigation goes back to the 4leaf page you came from.
+
+The two apps share one design: the same navigation (`.appnav`), colours, fonts and light/dark choice
+(`myfyp_theme`). Change one of these in 4leaf's `index.html` and it has to change here too, in
+`public/index.html` and the top of `public/styles/app.css`.
 
 Being one site means 4dm's encryption keys share storage with 4leaf: a script injected into any 4leaf page could
 use them. Keep that in mind when changing how 4leaf shows user content.

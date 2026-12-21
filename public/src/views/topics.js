@@ -1,11 +1,10 @@
-// Topics: Discord-style spaces with several chats. The icon rail, the topic's chat list, and its dialogs
+// Topics: Discord-style spaces with several chats. The row of topics, the topic's chat list, and its dialogs
 // (make a topic, invite people, edit, new chat) and the page an invite link opens.
 import { html, useState, useEffect } from "../vendor/preact-htm.js";
 import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, inviteLink } from "../store.js";
 import { go } from "../router.js";
 import { Sheet, Avatar, Empty, signal, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { leafURL } from "../leaf.js";
 import { displayName } from "../lib/format.js";
 
 const dialog = signal(null); // { mode: "create" | "menu" | "invite" | "edit" | "chat" | "rename", tid?, cid? }
@@ -33,29 +32,22 @@ export const topicStart = (tid) => {
   return chats.find((c) => c.id === last[tid])?.id || chats[0]?.id;
 };
 
-// ---------- The icon rail ----------
-export function Rail({ topic }) {
-  const s = useStore();
-  const home = homeUnread() + Object.values(s.rel).filter((r) => r.state === "incoming").length;
-  return html`<nav class="rail" aria-label="Topics">
-    <a href=${leafURL()} class="rail-item leaf" aria-label="Back to 4leaf" title="Back to 4leaf">
-      <span class="topic-badge leaf" aria-hidden="true"><${Icon} name="clover" size=${26}/></span><span class="rail-label" aria-hidden="true">4leaf</span>
+// ---------- The row of topics above the chat list ----------
+export function TopicRow({ topic }) {
+  const home = homeUnread();
+  const count = (n) => n > 0 && html`<span class="badge"><span aria-hidden="true">${n > 99 ? "99+" : n}</span><span class="sr-only">, ${n} unread</span></span>`;
+  return html`<nav class="topic-row" aria-label="Topics">
+    <a href="#/" class=${"topic-item" + (!topic ? " on" : "")} aria-current=${!topic ? "page" : undefined}>
+      <span class="topic-badge" aria-hidden="true"><${Icon} name="chat" size=${24} fill=${!topic}/></span><span class="topic-name">Chats</span>${topic && count(home)}
     </a>
-    <a href="#/" class=${"rail-item" + (!topic ? " on" : "")} aria-current=${!topic ? "page" : undefined}
-      aria-label=${`Direct messages${home ? `, ${home} unread` : ""}`} title="Direct messages">
-      <span class="topic-badge home" aria-hidden="true"><${Icon} name="chat" size=${24} fill=${!topic}/></span>
-      ${home > 0 && html`<span class="badge rail-badge" aria-hidden="true">${home > 99 ? "99+" : home}</span>`}
-    </a>
-    <hr/>
     ${topicList().map((t) => {
       const n = topicUnread(t.id), on = topic === t.id;
-      return html`<a key=${t.id} href=${"#/t/" + t.id} class=${"rail-item" + (on ? " on" : "") + (n ? " unread" : "")}
-        aria-current=${on ? "page" : undefined} aria-label=${`${t.name}${n ? `, ${n} unread` : ""}`} title=${t.name}>
-        <${TopicBadge} t=${t}/>${n > 0 && html`<span class="badge rail-badge" aria-hidden="true">${n > 99 ? "99+" : n}</span>`}
+      return html`<a key=${t.id} href=${"#/t/" + t.id} class=${"topic-item" + (on ? " on" : "")} aria-current=${on ? "page" : undefined} title=${t.name}>
+        <${TopicBadge} t=${t} size=${54}/><span class="topic-name">${t.name}</span>${!on && count(n)}
       </a>`;
     })}
-    <button class="rail-item add" onClick=${() => openTopic({ mode: "create" })} aria-label="Make or join a topic" title="Make or join a topic">
-      <span class="topic-badge" aria-hidden="true"><${Icon} name="plus" size=${22}/></span>
+    <button class="topic-item" onClick=${() => openTopic({ mode: "create" })} aria-label="New topic: make or join one" title="Make or join a topic">
+      <span class="topic-badge add" aria-hidden="true"><${Icon} name="plus" size=${22}/></span><span class="topic-name" aria-hidden="true">New</span>
     </button>
   </nav>`;
 }
@@ -66,13 +58,13 @@ export function TopicSide({ t, active }) {
   const chats = topicChats(t.id);
   return html`
     <div class="side-top">
-      <h1><button class="topic-head" onClick=${() => openTopic({ mode: "menu", tid: t.id })} aria-label=${`${t.name}, topic options`}>
+      <h2><button class="topic-head" onClick=${() => openTopic({ mode: "menu", tid: t.id })} aria-label=${`${t.name}, topic options`}>
         <span>${t.icon ? t.icon + " " : ""}${t.name}</span><${Icon} name="down" size=${18}/>
-      </button></h1>
+      </button></h2>
     </div>
-    <div class="side-scroll">
+    <nav class="side-scroll" aria-label=${`${t.name} chats`}>
       <button class="side-link" onClick=${() => openTopic({ mode: "invite", tid: t.id })}><${Icon} name="userPlus"/><span>Invite people</span></button>
-      <div class="side-head"><h2>Chats</h2>
+      <div class="side-head"><h3>Chats</h3>
         <button class="icon-btn sm" onClick=${() => openTopic({ mode: "chat", tid: t.id })} aria-label="New chat" title="New chat"><${Icon} name="plus" size=${18}/></button>
       </div>
       <ul class="convo-list">${chats.map((c) => html`<li key=${c.id}>
@@ -82,7 +74,7 @@ export function TopicSide({ t, active }) {
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`)}</ul>
       <p class="side-note">${t.members.length} ${t.members.length === 1 ? "member" : "members"}</p>
-    </div>`;
+    </nav>`;
 }
 
 // ---------- Dialogs ----------
@@ -135,7 +127,7 @@ function CreateTopic() {
     </form>
     <form class="form join-form" onSubmit=${join}>
       <div class="field"><label for="tlink">Got an invite link?</label>
-        <span class="row-input"><input id="tlink" class="input" value=${link} placeholder="https://4dm.pages.dev/#/join/…" onInput=${(e) => setLink(e.target.value)}/>
+        <span class="row-input"><input id="tlink" class="input" value=${link} placeholder="https://4leaf.pages.dev/dm/#/join/…" onInput=${(e) => setLink(e.target.value)}/>
         <button class="btn btn-ghost" disabled=${!link.trim()}>Join</button></span></div>
     </form>
   <//>`;

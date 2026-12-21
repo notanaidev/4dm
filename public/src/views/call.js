@@ -120,7 +120,7 @@ export function CallStage({ c }) {
       ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board} away=${p.away} weak=${p.weak} quality=${p.quality}/>`)}
       <${Tile} user=${s.me} stream=${call.screenStream || call.blur?.stream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
     </div>`}
-    ${call.shareLost && html`<div class="share-lost" role="status"><span>Your screen sharing stopped when you left 4dm.</span>
+    ${call.shareLost && html`<div class="share-lost" role="status"><span>Your screen sharing stopped when you left DMs.</span>
       <button class="btn btn-sun sm" onClick=${toggleShare}><${Icon} name="screen" size=${16}/>Share again</button></div>`}
     ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream} volume=${volumeOf(uid)}/>`)}
     <${Controls} call=${call}/>

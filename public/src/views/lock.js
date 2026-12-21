@@ -75,6 +75,7 @@ export function LockScreen() {
   useEffect(() => {
     const app = document.getElementById("app-body");
     if (app) app.inert = locked; // nothing behind the lock can be reached
+    document.getElementById("appnav").inert = locked;
     if (locked) setTimeout(() => input.current?.focus(), 50);
   }, [locked]);
   if (!locked || !s.on) return null;

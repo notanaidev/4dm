@@ -9,6 +9,8 @@
 // 4dm can live at / (4dm.pages.dev) or /dm/ (inside 4leaf): every path here is under the worker's own folder.
 const BASE = new URL(self.registration.scope).pathname;
 const GEN = "4dm-app-", DONE = BASE + "__complete";
+// This worker fetches supabase-js itself, so _headers' connect-src must list cdn.jsdelivr.net: without it the fetch is
+// refused and the app can't start. (A worker keeps the policy it was installed with until sw.js itself changes.)
 const CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js";
 const APP = /^($|index\.html$|src\/|styles\/|fonts\/|theme\.js$|icon|apple-touch-icon|manifest\.webmanifest$)/; // relative to BASE
 const byClient = new Map(); // page -> the generation it was opened from

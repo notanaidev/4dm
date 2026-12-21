@@ -6,7 +6,7 @@ import {
   toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf,
 } from "../store.js";
 import { go } from "../router.js";
-import { Avatar, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
+import { Avatar, Tint, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
@@ -56,6 +56,7 @@ export function ChatPage({ cid }) {
   };
   const inCall = s.call?.cid === cid && expanded;
   return html`<section class=${"chat" + (group && members ? " with-members" : "") + (inCall ? " call-open" : "")} aria-label=${title}>
+    <${Tint} user=${other ? s.users[other] : { id: cid }}/>
     <header class="page-head chat-head">
       <button class="icon-btn phone-only" onClick=${() => go(topic ? "#/t/" + topic.id : "#/")} aria-label=${topic ? `Back to ${topic.name}` : "Back to chats"}><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>

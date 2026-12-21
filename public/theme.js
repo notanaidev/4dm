@@ -9,7 +9,7 @@
     var light = t === "light" || (t === "system" && mq.matches);
     document.documentElement.dataset.theme = light ? "light" : "dark";
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = light ? "#e4f3dd" : "#0f2e22";
+    if (meta) meta.content = light ? "#e9e9e9" : "#000000";
   }
   apply();
   mq.addEventListener("change", apply);

@@ -48,16 +48,7 @@ export function AuthScreen() {
   const flip = () => { setMode(signUp ? "signin" : "signup"); setMsg(null); };
 
   return html`<main class="auth">
-    <section class="auth-hero" aria-label="About 4leaf DMs">
-      <a class="back-leaf" href=${leafURL()}><${Icon} name="clover" size=${18}/>Back to 4leaf</a>
-      <span class="hero-seal" aria-hidden="true"><${Icon} name="seal" size=${132}/></span>
-      <p class="hero-line">Say anything.<br/>It's sealed.</p>
-      <ul class="hero-points">
-        <li><${Icon} name="seal" size=${18}/><span><b>Encrypted messages.</b> Locked on your phone before they're sent. Only the people in the chat hold the key.</span></li>
-        <li><${Icon} name="fingerprint" size=${18}/><span><b>App lock.</b> A passcode or Face ID, so a borrowed phone can't open your chats.</span></li>
-        <li><${Icon} name="shield" size=${18}/><span><b>You choose who reaches you.</b> Messages, calls and group invites, enforced by the server.</span></li>
-      </ul>
-    </section>
+    <a class="back-leaf" href=${leafURL()}><${Icon} name="clover" size=${18}/>Back to 4leaf</a>
     <form class="auth-card" onSubmit=${submit} noValidate>
       <${Logo} big/>
       <h1 class="auth-title">${signUp ? "Join 4leaf" : "Welcome back"}</h1>

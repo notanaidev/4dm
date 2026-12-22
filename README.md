@@ -93,6 +93,8 @@ keys from devices this device has already checked.
   YouTube script runs on this page; YouTube is only contacted when you press play. The server knows which message is
   playing in a chat, not which song. Schema: `supabase/music.sql`. Searching by name needs a `YOUTUBE_API_KEY` secret
   (YouTube Data API v3, 100 searches a day); pasting a link works without it (`supabase/functions/dm-music/`).
+  YouTube blocks some official uploads on other sites (player error 150) and its search can't tell: a song is only sent to
+  the chat once it really plays, and a blocked one is swapped for another upload of the same song from the results.
 - **Phone notifications:** new messages, incoming and missed calls, friend
   requests. Turned on per device in Settings. On iPhone and iPad they only work
   after adding 4dm to the Home Screen (iOS 16.4 or later).

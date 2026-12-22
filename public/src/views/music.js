@@ -1,7 +1,7 @@
 // Songs in chats: the card a song message shows, "Add a song", the bar that says what's playing, and the player.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { useStore } from "../store.js";
-import { playing, attach, playerURL, sharedIn, songAt, playHere, playTogether, listen, stop, toggle, seek, mute, findSongs, sendSong } from "../music.js";
+import { playing, attach, playerURL, sharedIn, songAt, playHere, playTogether, listen, stop, toggle, seek, mute, findSongs, playPick, blocked } from "../music.js";
 import { youtubeId } from "../lib/song.js";
 import { Sheet, signal, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -75,7 +75,7 @@ function Player({ n }) {
     <div class="music-video"><iframe ref=${attach} src=${src.current} title=${`YouTube player: ${n.title}`} allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"/></div>
     <div class="music-side">
       <div class="music-text"><b>${n.title}</b>
-        <small role="status" class=${n.stuck ? "tap" : ""}>${n.stuck ? "Tap the video to start it" : row && !row.playing ? "Paused for everyone" : row ? `${who(row.listeners, s)} listening` : n.by || "Just you"}</small></div>
+        <small role="status" class=${n.stuck ? "tap" : ""}>${n.stuck ? "Tap the video to start it" : n.pick ? "Starting…" : row && !row.playing ? "Paused for everyone" : row ? `${who(row.listeners, s)} listening` : n.by || "Just you"}</small></div>
       <input type="range" min="0" max=${n.length || 1} step="1" value=${n.length ? t : 0} disabled=${!n.length} style=${`--at:${n.length ? (t / n.length) * 100 : 0}%`}
         aria-label=${n.together ? "Place in the song, for everyone" : "Place in the song"} aria-valuetext=${`${mins(t)} of ${mins(n.length)}`}
         onInput=${(e) => setDrag(+e.target.value)} onChange=${(e) => { setDrag(null); seek(+e.target.value); }}/>
@@ -97,11 +97,12 @@ export function SongHost() {
   useEffect(() => { if (!s.call) songsOpen.set(false); }, [!!s.call]);
   return open && s.call ? html`<${SongSheet} cid=${s.call.cid} onClose=${() => songsOpen.set(false)}/>` : null;
 }
+let before = { q: "", found: null }; // the last search, so it's still there when you come back for another song
 function SongSheet({ cid, onClose }) {
-  const [q, setQ] = useState("");
-  const [found, setFound] = useState(null); // null: nothing searched yet
-  const [note, setNote] = useState(""), [searching, setSearching] = useState(false), [starting, setStarting] = useState(null);
-  const last = useRef(""), input = useRef();
+  const [q, setQ] = useState(before.q);
+  const [found, setFound] = useState(before.found); // null: nothing searched yet
+  const [note, setNote] = useState(""), [searching, setSearching] = useState(false);
+  const last = useRef(before.q), input = useRef();
   const search = async (text = q) => {
     text = text.trim();
     input.current?.closest(".sheet").focus({ preventScroll: true }); // puts the phone's keyboard away, so the songs get the screen
@@ -110,29 +111,25 @@ function SongSheet({ cid, onClose }) {
     try {
       const r = await findSongs(text);
       if (last.current !== text) return;
-      setFound(r.results);
+      setFound(r.results); before = { q: text, found: r.results };
       if (r.off) setNote("Searching by name isn't turned on yet. Paste a YouTube link instead.");
     } catch (e) { if (last.current === text) { last.current = ""; setFound([]); setNote(e.message); } }
     setSearching(false);
   };
   const typed = (v) => { setQ(v); if (youtubeId(v)) search(v); }; // a pasted link doesn't need Enter
-  const start = async (x) => {
-    if (starting) return;
-    setStarting(x.id);
-    try { await sendSong(cid, x); onClose(); } catch (e) { setStarting(null); toast(e.message, "error"); }
-  };
+  const start = (x) => { onClose(); playPick(cid, x, found, openSongs); };
   return html`<${Sheet} title="Play music" onClose=${onClose}>
     <form class="row-input song-find" onSubmit=${(e) => { e.preventDefault(); search(); }}>
       <input ref=${input} class="input" type="search" enterkeyhint="search" maxLength="200" value=${q} placeholder="Song or YouTube link" aria-label="Song name or YouTube link" autofocus onInput=${(e) => typed(e.target.value)}/>
       <button class=${"btn btn-ghost" + (searching ? " busy" : "")} disabled=${!q.trim() || searching} aria-label="Search" title="Search"><${Icon} name="search" size=${20}/></button>
     </form>
-    <p class="sr-only" role="status">${searching ? "Searching" : starting ? "Starting the song" : found ? `${found.length} songs found` : ""}</p>
+    <p class="sr-only" role="status">${searching ? "Searching" : found ? `${found.length} songs found` : ""}</p>
     ${note && html`<p class="song-note" role="alert">${note}</p>`}
     ${found?.length > 0 ? html`<p class="fine song-hint">Tap a song to play it in the call.</p>
       <ul class="pick-list songs" aria-label="Songs">${found.map((x) => html`<li key=${x.id}>
-        <button class="pick" aria-disabled=${String(!!starting)} onClick=${() => start(x)}><${Cover} id=${x.id}/>
-          <span class="pick-main"><b>${x.title}</b><small>${x.by}${x.secs ? ` · ${mins(x.secs)}` : ""}</small></span>
-          <span class=${"song-go" + (starting === x.id ? " btn-ghost btn busy" : "")} aria-hidden="true"><${Icon} name="play" size=${16}/></span></button></li>`)}</ul>`
+        <button class="pick" disabled=${blocked.has(x.id)} onClick=${() => start(x)}><${Cover} id=${x.id}/>
+          <span class="pick-main"><b>${x.title}</b><small>${blocked.has(x.id) ? "Blocked by YouTube" : `${x.by}${x.secs ? ` · ${mins(x.secs)}` : ""}`}</small></span>
+          <span class="song-go" aria-hidden="true"><${Icon} name="play" size=${16}/></span></button></li>`)}</ul>`
       : found && !note ? html`<${Empty} icon="music" title="No songs found" text="Try the artist's name too, or paste a YouTube link."/>`
       : !found && html`<p class="sheet-text song-how">Everyone in the call can tap Listen to hear it at the same time as you, and mute it just for themselves.</p>`}
   <//>`;

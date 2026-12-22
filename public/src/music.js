@@ -3,10 +3,11 @@
 // script, because a script on this page could read your chat keys. Nothing contacts YouTube until you press play.
 import { signal, toast } from "./ui/kit.js";
 import { S, sb, rpc, send, discard, hooks, notify, messageBody, loadMessages } from "./store.js";
-import { songOf, songText, placeIn, songLive } from "./lib/song.js";
+import { songOf, songText, placeIn, songLive, otherVersion } from "./lib/song.js";
 
 export const PLAYER = "https://www.youtube-nocookie.com";
-/** What this device is playing: { cid, mid, id, title, by, together, state, t, at, length, muted, stuck }.
+/** What this device is playing: { cid, mid, id, title, by, together, pick, state, t, at, length, muted, stuck }.
+ *  pick: just chosen for the call; it's sent there once it really plays (YouTube blocks some uploads on other sites).
  *  state: "loading" | "playing" | "paused" | "ended". t: seconds in, as of `at`. stuck: the browser wants a tap on the video first. */
 export const playing = signal(null);
 let frame = null, heard = false, hello = 0, clock = 0; // clock: the server's time minus this device's
@@ -23,13 +24,16 @@ const cmd = (func, ...args) => post({ event: "command", func, args });
 /** The dock hands over its iframe (null when it goes away). */
 export function attach(el) {
   if (el === frame) return;
-  frame = el; heard = false; clearInterval(hello);
-  if (el) hello = setInterval(() => (heard ? clearInterval(hello) : post({ event: "listening" })), 300);
+  frame = el; greet();
+}
+function greet() {
+  heard = false; clearInterval(hello);
+  if (frame) hello = setInterval(() => (heard ? clearInterval(hello) : post({ event: "listening" })), 300);
 }
 export const playerURL = (n) => `${PLAYER}/embed/${n.id}?${new URLSearchParams({ enablejsapi: 1, origin: location.origin, autoplay: 1, playsinline: 1, controls: 0, rel: 0, start: Math.floor(n.t || 0) })}`;
 function load(n) { // the next song in the same player, which keeps the browser's permission to make sound
   if (heard) { cmd("loadVideoById", n.id, Math.max(0, n.t || 0)); watchStuck(); }
-  else if (frame) frame.src = playerURL(n);
+  else if (frame) { frame.src = playerURL(n); greet(); }
 }
 function watchStuck() {
   clearTimeout(stuckTimer);
@@ -61,6 +65,7 @@ function onState(s) {
   if (s === 1 && n.state !== "playing") {
     clearTimeout(stuckTimer);
     patch({ state: "playing", stuck: false, at: Date.now() });
+    if (n.pick) return announce();
     if (!row) return;
     if (mine) { mine = false; share(true, n.t || 0); } // it took a moment to load here: that's where the song starts for everyone
     else if (!row.playing) cmd("pauseVideo");
@@ -75,9 +80,20 @@ function onState(s) {
     }, 2500);
   }
 }
+export const blocked = new Set(); // ids of videos that turned out not to play here
 function failed() {
-  toast("YouTube doesn't let this one play here. Try another version of it.", "error");
+  const n = playing.get();
+  if (!n) return;
+  blocked.add(n.id);
+  const next = n.pick && otherVersion(n.pick.song, n.pick.list, blocked);
+  if (next) {
+    playing.set({ ...n, ...next, state: "loading", t: 0, at: Date.now(), length: null, stuck: false });
+    heard = false; load(playing.get()); // a player that hit an error starts over
+    return watchStuck();
+  }
+  toast(n.pick ? "YouTube doesn't let that song play here. Pick another one." : "YouTube doesn't let this one play here. Search for another version of it.", "error");
   stop();
+  n.pick?.again();
 }
 
 // ---------- Listening together ----------
@@ -186,10 +202,26 @@ export async function findSongs(q) {
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || "Couldn't search. Check your connection and try again.");
   return data;
 }
-/** Put a song in a chat and play it for everyone there. */
-export async function sendSong(cid, song) {
-  if (!S.msgs[cid]) await loadMessages(cid); // in the call, but looking at something else
-  const [m] = await send(cid, { text: songText(song) });
-  if (m.pending) { discard(cid, m.id); throw new Error("Couldn't put that song on. Check your connection and try again."); }
-  await playTogether(cid, m.id, songOf(m.body));
+/** Put on a song for a chat. If its upload is blocked, another one from `list` stands in; again(): none of them played. */
+export const playPick = (cid, song, list, again) =>
+  start({ ...(blocked.has(song.id) && otherVersion(song, list, blocked)) || song, cid, mid: null, together: false, pick: { song, list, again } });
+/** The song you picked plays: send it to the chat, and from here on everyone there can listen in step. */
+async function announce() {
+  const { cid, pick, ...song } = playing.get(), here = () => playing.get()?.pick === pick; // false once you close it or put on another
+  if (pick.sending) return;
+  pick.sending = true;
+  try {
+    if (!S.msgs[cid]) await loadMessages(cid); // in the call, but looking at something else
+    const [m] = await send(cid, { text: songText(song) });
+    if (m.pending) { discard(cid, m.id); throw new Error("Couldn't put that song on. Check your connection and try again."); }
+    if (!here()) return;
+    const row = await ask("dm_music_play", { cid, mid: m.id });
+    if (!here()) return playing.get() || rpc("dm_music_leave", { cid });
+    if (!row) throw new Error("Couldn't play that for the call. Try again.");
+    const n = playing.get();
+    seen = row.at; mine = false;
+    patch({ mid: m.id, together: true, pick: null });
+    if (n.length) quiet("dm_music_length", { mid: m.id, secs: n.length });
+    share(n.state === "playing", place());
+  } catch (e) { toast(e.message, "error"); if (here()) stop(); }
 }

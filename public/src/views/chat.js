@@ -207,6 +207,14 @@ function MessageList({ c, title, onReply, editing, setEditing }) {
     else if (lastId) setUnseenBelow(true);
   }, [list.length, lastId, typingIn(c.id).length, seenId]);
 
+  // The newest message can also grow (a song's buttons appear once it's sent) or the space shrink (a call opens): stay at the bottom.
+  useEffect(() => {
+    const el = scroller.current, ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    ro.observe(el);
+    if (lastId) ro.observe(document.getElementById("m-" + lastId) || el);
+    return () => ro.disconnect();
+  }, [lastId]);
+
   useEffect(() => {
     if (!top.current) return;
     const io = new IntersectionObserver(([e]) => {

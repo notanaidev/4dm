@@ -19,3 +19,15 @@ export function songOf(body) {
 export const placeIn = (row, now) => row.position + (row.playing ? Math.max(0, now - Date.parse(row.at)) / 1000 : 0);
 /** Still going? A song whose listeners all vanished without leaving stops counting once it would have ended. */
 export const songLive = (row, now) => !!row?.active && placeIn(row, now) < (row.length ? row.length + 8 : 3 * 3600);
+
+const words = (t) => ` ${t.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+const CHANGED = /karaoke|cover|nightcore|sped|slowed|reverb|remix|8d|instrumental|reaction|tutorial|kidz|kids|chipmunk|parody|live|version|hour|loop/i;
+/** Another upload of `song` from a search's results, for when its own is blocked: the same artist and song names in the title, about
+ *  as long, and not a cover or remix unless `song` is one. Null rather than a guess at a different song. */
+export function otherVersion(song, list, blocked) {
+  const names = song.title.replace(/\([^)]*\)|\[[^\]]*\]/g, " ").split(/\s[-–—|]\s|["“”]/).slice(0, 2).map(words).filter((w) => w.trim());
+  if (!names.length) names.push(words(song.title));
+  const fits = list.filter((x) => x.id !== song.id && !blocked.has(x.id) && (CHANGED.test(song.title) || !CHANGED.test(x.title))
+    && names.every((w) => words(`${x.title} ${x.by}`).includes(w)) && (!song.secs || !x.secs || Math.abs(song.secs - x.secs) <= 25));
+  return fits.find((x) => words(x.title).includes(words(song.by))) || fits[0] || null;
+}

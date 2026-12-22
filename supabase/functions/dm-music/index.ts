@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     if ((count || 0) >= 25) return json({ error: "That's a lot of searches for one day. Paste a YouTube link instead, or try tomorrow." }, 429);
 
     const api = "https://www.googleapis.com/youtube/v3/";
-    const found = await get(`${api}search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&safeSearch=moderate&maxResults=12&q=${encodeURIComponent(q)}&key=${env.YOUTUBE_API_KEY}`);
+    const found = await get(`${api}search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&videoSyndicated=true&safeSearch=moderate&maxResults=12&q=${encodeURIComponent(q)}&key=${env.YOUTUBE_API_KEY}`);
     if (found.status === 403 || found.status === 429) {
       console.error("youtube search refused", found.status, found.data?.error?.errors?.[0]?.reason);
       return json({ error: "Song search has run out for today. Paste a YouTube link instead." }, 429);

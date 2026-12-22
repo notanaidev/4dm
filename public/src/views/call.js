@@ -6,6 +6,7 @@ import { go } from "../router.js";
 import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat, toggleBlur } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
+import { openSongs } from "./music.js";
 import { BOARD, preloadBoard } from "../ui/sound.js";
 import { convoTitle, displayName } from "../lib/format.js";
 
@@ -130,6 +131,7 @@ export function CallStage({ c }) {
 function Controls({ call, small }) {
   const sz = small ? 18 : 22;
   return html`<div class=${"call-controls" + (small ? " small" : "")}>
+    ${!small && html`<button class="round" onClick=${openSongs} aria-label="Play music" title="Play music in the call"><${Icon} name="music" size=${sz}/></button>`}
     <button class=${"round" + (call.mic ? "" : " off")} onClick=${toggleMic} aria-pressed=${String(!call.mic)} aria-label=${call.mic ? "Mute" : "Unmute"} title=${call.mic ? "Mute" : "Unmute"}>
       <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz} fill=${!call.mic}/></button>
     ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>

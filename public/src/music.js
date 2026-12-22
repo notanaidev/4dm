@@ -2,7 +2,7 @@
 // The sound comes from YouTube's own player in an iframe. This talks to it with messages instead of loading YouTube's
 // script, because a script on this page could read your chat keys. Nothing contacts YouTube until you press play.
 import { signal, toast } from "./ui/kit.js";
-import { S, sb, rpc, send, hooks, notify, messageBody } from "./store.js";
+import { S, sb, rpc, send, hooks, notify, messageBody, loadMessages } from "./store.js";
 import { songOf, songText, placeIn, songLive } from "./lib/song.js";
 
 export const PLAYER = "https://www.youtube-nocookie.com";
@@ -185,8 +185,9 @@ export async function findSongs(q) {
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || "Couldn't search. Check your connection and try again.");
   return data;
 }
-/** Send a song to a chat, and play it for everyone there if `together`. */
-export async function sendSong(cid, song, together) {
+/** Put a song in a chat and play it for everyone there. */
+export async function sendSong(cid, song) {
+  if (!S.msgs[cid]) await loadMessages(cid); // in the call, but looking at something else
   const [m] = await send(cid, { text: songText(song) });
-  if (together && !m.pending) await playTogether(cid, m.id, songOf(m.body));
+  if (!m.pending) await playTogether(cid, m.id, songOf(m.body));
 }

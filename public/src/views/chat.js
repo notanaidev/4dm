@@ -14,7 +14,7 @@ import { Mood } from "./status.js";
 import { previewsOn, unencrypted, encryptionReady } from "../secure.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
-import { SongCard, SongSheet, MusicBanner } from "./music.js";
+import { SongCard, MusicBanner } from "./music.js";
 import { songOf } from "../lib/song.js";
 import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, bannerURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
@@ -75,11 +75,11 @@ export function ChatPage({ cid }) {
         ${topic ? html`<${ChatMenu} c=${c} t=${topic}/>` : group ? html`<${GroupMenu} c=${c}/>` : html`<button class="icon-btn desktop-only" onClick=${() => openProfile(other)} aria-label="Profile" title="Profile"><${Icon} name="user" size=${20}/></button>`}
       </span>
     </header>
+    <${MusicBanner} c=${c}/>
     <${CallStage} c=${c}/>
     <div class="chat-body">
       <div class="chat-col">
         <${CallBanner} c=${c}/>
-        <${MusicBanner} c=${c}/>
         <${MessageList} c=${c} title=${title} onReply=${setReply} editing=${editing} setEditing=${setEditing}/>
         ${blocked ? html`<div class="composer-blocked">You blocked ${displayName(s.users[other])}. <button class="link" onClick=${() => run(() => friends.unblock(other))}>Unblock</button> to message them.</div>`
           : closed ? html`<div class="composer-blocked">You can't message ${displayName(s.users[other])} right now.${s.rel[other]?.state !== "friend" ? " They only take messages from friends." : ""}</div>`
@@ -422,7 +422,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
   const s = useStore();
   const [text, setText] = useState(() => drafts[c.id] || "");
   const [files, setFiles] = useState([]); // { file, url }
-  const [drag, setDrag] = useState(false), [songs, setSongs] = useState(false);
+  const [drag, setDrag] = useState(false);
   const ta = useRef(), picker = useRef();
   const voice = useRecorder((file) => { send(c.id, { files: [file], replyTo: reply?.id || null }); setReply(null); });
   const sendVoice = useRef();
@@ -480,7 +480,6 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       <button class="icon-btn" onClick=${() => picker.current.click()} aria-label="Attach pictures or videos" title="Attach pictures or videos"><${Icon} name="attach" size=${20}/></button>
       <input ref=${picker} type="file" accept="image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden
         onChange=${(e) => { addFiles([...e.target.files]); e.target.value = ""; }}/>
-      <button class="icon-btn" onClick=${() => setSongs(true)} aria-label="Add a song" title="Add a song"><${Icon} name="music" size=${20}/></button>
       <textarea id="composer" ref=${ta} rows="1" value=${text} placeholder=${`Message ${c.kind === "dm" ? "@" + (s.users[dmOther(c)]?.username || title) : title}`}
         aria-label=${`Message ${title}`} maxLength="4000"
         onInput=${(e) => { setText(e.target.value); grow(e.target); if (e.target.value) sendTyping(c.id); }}
@@ -489,7 +488,6 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       ${empty ? html`<button class="icon-btn" onClick=${voice.start} aria-label="Record a voice message" title="Record a voice message"><${Icon} name="mic" size=${20}/></button>`
         : html`<button class="send" onClick=${submit} aria-label="Send"><${Icon} name="send" size=${20}/></button>`}
     </div>`}
-    ${songs && html`<${SongSheet} c=${c} onClose=${() => setSongs(false)}/>`}
     ${drag && html`<div class="drop-hint" aria-hidden="true">Drop to attach</div>`}
   </div>`;
 }

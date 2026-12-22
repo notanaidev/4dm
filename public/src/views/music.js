@@ -34,7 +34,7 @@ export function SongCard({ m, song }) {
       ${mineNow ? html`<button class="btn btn-sun sm" onClick=${toggle}><${Icon} name=${now.state === "playing" ? "pause" : "play"} size=${15}/>${now.state === "playing" ? "Pause" : "Play"}</button>`
         : shared ? html`<button class="btn btn-sun sm" disabled=${busy} onClick=${act(() => listen(cid))}><${Icon} name="play" size=${15}/>Listen too</button>`
         : html`<button class="btn btn-sun sm" onClick=${() => playHere(cid, m.id, song)}><${Icon} name="play" size=${15}/>Play</button>`}
-      ${!shared && html`<button class="btn btn-ghost sm" disabled=${busy} onClick=${act(() => playTogether(cid, m.id, song))}><${Icon} name="friends" size=${16}/>Play together</button>`}
+      ${!shared && s.call?.cid === cid && html`<button class="btn btn-ghost sm" disabled=${busy} onClick=${act(() => playTogether(cid, m.id, song))}><${Icon} name="friends" size=${16}/>Play together</button>`}
     </span>`}
   </div>`;
 }
@@ -89,8 +89,15 @@ function Player({ n }) {
   </section>`;
 }
 
-/** Find a song and send it. */
-export function SongSheet({ c, onClose }) {
+/** Find a song and play it in the call you're in (the music button in the call's controls). */
+const songsOpen = signal(false);
+export const openSongs = () => songsOpen.set(true);
+export function SongHost() {
+  const s = useStore(), open = songsOpen.use();
+  useEffect(() => { if (!s.call) songsOpen.set(false); }, [!!s.call]);
+  return open && s.call ? html`<${SongSheet} cid=${s.call.cid} onClose=${() => songsOpen.set(false)}/>` : null;
+}
+function SongSheet({ cid, onClose }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState(null); // null: nothing searched yet
   const [note, setNote] = useState(""), [pick, setPick] = useState(null), [busy, setBusy] = useState("");
@@ -108,13 +115,9 @@ export function SongSheet({ c, onClose }) {
     setBusy((b) => (b === "search" ? "" : b));
   };
   const typed = (v) => { setQ(v); if (youtubeId(v)) search(v); }; // a pasted link doesn't need Enter
-  const done = async (together) => {
-    setBusy("send");
-    try { onClose(); await sendSong(c.id, pick, together); } catch (e) { toast(e.message, "error"); }
-  };
-  return html`<${Sheet} title="Add a song" onClose=${onClose}
-    footer=${html`<div class="song-send"><button class="btn btn-ghost" disabled=${!pick || busy === "send"} onClick=${() => done(false)}>Send</button>
-      <button class="btn btn-sun" disabled=${!pick || busy === "send"} onClick=${() => done(true)}><${Icon} name="friends" size=${18}/>Send and play together</button></div>`}>
+  const done = () => { onClose(); run(() => sendSong(cid, pick)); };
+  return html`<${Sheet} title="Play music" onClose=${onClose}
+    footer=${html`<button class="btn btn-sun btn-block" disabled=${!pick} onClick=${done}><${Icon} name="play" size=${16}/>Play in the call</button>`}>
     <form class="row-input" onSubmit=${(e) => { e.preventDefault(); search(); }}>
       <input class="input" type="search" enterkeyhint="search" maxLength="200" value=${q} placeholder="Song name or YouTube link" aria-label="Song name or YouTube link" autofocus onInput=${(e) => typed(e.target.value)}/>
       <button class=${"btn btn-ghost" + (busy === "search" ? " busy" : "")} disabled=${!q.trim() || busy === "search"}>Search</button>
@@ -127,6 +130,6 @@ export function SongSheet({ c, onClose }) {
           <span class="song-tick" aria-hidden="true">${pick?.id === x.id && html`<${Icon} name="check" size=${16}/>`}</span></button></li>`)}</ul>
       <p class="fine center mt">Songs play from YouTube.</p>`
       : found && !note ? html`<${Empty} icon="music" title="No songs found" text="Try the artist's name too, or paste a YouTube link."/>`
-      : !found && html`<p class="sheet-text song-how">Send it as a card anyone can play, or play it together: whoever taps Listen hears it at the same time as you, and can mute it just for themselves.</p>`}
+      : !found && html`<p class="sheet-text song-how">Everyone in the call can tap Listen to hear it at the same time as you, and mute it just for themselves.</p>`}
   <//>`;
 }

@@ -596,6 +596,8 @@ video.attach { background: #000; }
   .call-stage.folded .call-top .icon-btn svg { transform: rotate(180deg); }
   .tiles[data-n="2"] { --cols: 1; --rows: 2; }
   .call-controls { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .call-controls:not(.small) { gap: clamp(5px, 2vw, 12px); }
+  .call-controls:not(.small) .round { flex: 0 1 48px; width: auto; min-width: 0; height: auto; aspect-ratio: 1; }
   .call-dock { left: 8px; right: 8px; width: auto; top: max(8px, env(safe-area-inset-top)); bottom: auto; }
   .layout.has-dock { padding-top: calc(64px + env(safe-area-inset-top)); }
   .ring-scrim { place-items: center; padding: 16px; }
@@ -646,8 +648,6 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .songs .pick.on { background: var(--raise); }
 .song-tick { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-2); display: grid; place-items: center; }
 .songs .on .song-tick { border-color: var(--sun); background: var(--sun); color: var(--on-sun); }
-.song-send { display: flex; gap: 10px; }
-.song-send .btn { flex: 1; } .song-send .btn-sun { flex: 2; }
 .song-note { margin-top: 16px; padding: 14px 16px; border-radius: 8px; background: var(--raise); }
 .song-how { margin-top: 20px; max-width: 46ch; }
 .sheet.full .row-input .btn { height: 54px; }

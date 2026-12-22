@@ -1,7 +1,7 @@
 // Topics: Discord-style spaces with several chats. The row of topics, the topic's chat list, and its dialogs
 // (make a topic, invite people, edit, new chat) and the page an invite link opens.
 import { html, useState, useEffect } from "../vendor/preact-htm.js";
-import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, inviteLink } from "../store.js";
+import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, inviteLink, pingedIn } from "../store.js";
 import { go } from "../router.js";
 import { Sheet, Avatar, Empty, signal, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -71,6 +71,7 @@ export function TopicSide({ t, active }) {
         <a href=${"#/c/" + c.id} class=${"convo chan" + (active === c.id ? " on" : "") + (c.unread ? " unread" : "")} aria-current=${active === c.id ? "page" : undefined}>
           <${Icon} name="hash" size=${20} fill=${active === c.id}/><span class="convo-main"><b>${c.name}</b></span>
           ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
+          ${pingedIn(c) && html`<span class="badge" title="You were mentioned"><span aria-hidden="true">@</span><span class="sr-only">, you were mentioned</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`)}</ul>
       <p class="side-note">${t.members.length} ${t.members.length === 1 ? "member" : "members"}</p>

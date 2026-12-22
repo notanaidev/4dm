@@ -63,6 +63,44 @@ export function linkify(text) {
   return out;
 }
 
+/** The names that work after @ in a chat: its people's usernames, and "everyone" outside DMs. Username -> user id. */
+export const namesIn = (c, users) => new Map([...(c.kind === "dm" ? [] : [["everyone", "everyone"]]),
+  ...(c.members || []).filter((id) => users[id]?.username).map((id) => [users[id].username, id])]);
+
+/** linkify(), with the @names that belong to someone in the chat as parts of their own ({ text, at: user id }). */
+export function richText(text, names) {
+  return linkify(text).flatMap((p) => {
+    if (p.href) return p;
+    const out = [], re = /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,20})(?![A-Za-z0-9_])/g; // sw.js looks for your name the same way
+    let last = 0, m;
+    while ((m = re.exec(p.text))) {
+      const at = names.get(m[2].toLowerCase()), from = m.index + m[1].length;
+      if (!at) continue;
+      if (from > last) out.push({ text: p.text.slice(last, from) });
+      out.push({ text: p.text.slice(from, re.lastIndex), at });
+      last = re.lastIndex;
+    }
+    if (last < p.text.length) out.push({ text: p.text.slice(last) });
+    return out;
+  });
+}
+/** Does this message mention you, by name or with @everyone? */
+export const mentions = (body, c, users, me) => !!body && body.includes("@") && !songOf(body)
+  && richText(body, namesIn(c, users)).some((p) => p.at === me || p.at === "everyone");
+
+/** The @name being typed just before `caret`, or null: { from, q }. */
+export function atWord(text, caret) {
+  const m = text.slice(0, caret).match(/(?:^|[^\p{L}\p{N}_])@([\p{L}\p{N}_]{0,20})$/u);
+  return m && { from: caret - m[1].length - 1, q: m[1].toLowerCase() };
+}
+/** Who to suggest for it: usernames and names that start with what's typed, usernames first. */
+export function suggest(q, c, users, me) {
+  const hit = (id) => { const u = users[id]; return id === "everyone" ? ("everyone".startsWith(q) ? 1 : 0)
+    : u.username.startsWith(q) ? 2 : displayName(u).toLowerCase().split(/\s+/).some((w) => w.startsWith(q)) ? 1 : 0; };
+  return [...namesIn(c, users)].filter(([, id]) => id !== me && hit(id)).map(([name, id]) => ({ name, id }))
+    .sort((a, b) => (a.id === "everyone") - (b.id === "everyone") || hit(b.id) - hit(a.id) || a.name.localeCompare(b.name));
+}
+
 export const mediaName = (kind) => ({ video: "Video", audio: "Voice message" })[kind] || "Picture";
 
 /** Cloudinary address for an attachment. Videos are served as H.264 MP4 and voice as MP3, so every browser plays them. */

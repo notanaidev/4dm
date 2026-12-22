@@ -2,7 +2,7 @@
 // or the chats of the topic you're in, and you at the bottom.
 import { html, useState } from "../vendor/preact-htm.js";
 import { enablePush } from "../push.js";
-import { useStore, convoList, dmOther, isOnline, statusOf } from "../store.js";
+import { useStore, convoList, dmOther, isOnline, statusOf, pingedIn } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -69,6 +69,7 @@ function HomeSide({ active }) {
           <span class="convo-main"><b>${title}${c.kind === "dm" && !blocked && html` <${Mood} id=${other}/>`}${c.kind === "dm" && isOnline(dmOther(c)) ? html`<span class="sr-only">, online</span>` : ""}</b><small>${blocked ? "Blocked" : lastLine(c, s.users, s.user.id)}</small></span>
           ${s.calls[c.id] && html`<span class="convo-call" title="Call in progress"><${Icon} name="phone" size=${16}/><span class="sr-only">, call in progress</span></span>`}
           ${!s.calls[c.id] && sharedIn(c.id) && html`<span class="convo-call" title="Listening together"><${Icon} name="music" size=${16}/><span class="sr-only">, music playing</span></span>`}
+          ${pingedIn(c) && html`<span class="badge" title="You were mentioned"><span aria-hidden="true">@</span><span class="sr-only">, you were mentioned</span></span>`}
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`;
       })}</ul>`

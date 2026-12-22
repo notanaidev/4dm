@@ -16,7 +16,7 @@ import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
 import { SongCard, MusicBanner } from "./music.js";
 import { songOf } from "../lib/song.js";
-import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, bannerURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
+import { convoTitle, displayName, groupMessages, linkify, richText, namesIn, mentions, atWord, suggest, mediaURL, mediaName, bannerURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
@@ -301,7 +301,8 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
 
   const group = c.kind !== "dm";
   const text = m.body && !editing && !m.locked, song = !m.media_kind && !m.locked && songOf(m.body);
-  return html`<article class=${"msg " + (mine ? "mine" : "theirs") + (head ? " head" : "") + (tail ? " tail" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "")
+  const ping = !mine && text && mentions(m.body, c, s.users, s.user.id);
+  return html`<article class=${"msg " + (mine ? "mine" : "theirs") + (ping ? " ping" : "") + (head ? " head" : "") + (tail ? " tail" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "")
       + (editing ? " editing" : "") + (sel ? " sel" : "") + (sealed ? " sealed" : "") + (group ? " in-group" : "")} id=${"m-" + m.id}
       aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,audio,textarea,input")) setSel(!sel); }}>
     ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
@@ -317,7 +318,9 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
           : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens DMs."}>
             <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
           : song ? html`<${SongCard} m=${m} song=${song}/>`
-          : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
+          : text && html`<p class="bubble body" title=${time}>${richText(m.body, namesIn(c, s.users)).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>`
+            : p.at === "everyone" ? html`<span class="at">${p.text}</span>`
+            : p.at ? html`<a class=${"at" + (p.at === s.user.id ? " you" : "")} href=${"#/profile/" + p.at} title=${displayName(s.users[p.at])}>${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4leaf DMs doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
         ${!m.media_kind && !m.pending && text && !song && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
@@ -447,10 +450,26 @@ function Composer({ c, title, reply, setReply, setEditing }) {
     if (text.length > 4000) return toast("Messages can be up to 4,000 characters.", "error");
     send(c.id, { text, files: files.map((f) => f.file), replyTo: reply?.id || null });
     files.forEach((f) => URL.revokeObjectURL(f.url));
-    setText(""); setFiles([]); setReply(null);
+    setText(""); setFiles([]); setReply(null); setAt(null);
     requestAnimationFrame(() => ta.current && grow(ta.current));
   };
+  // Typing @ lists the people here.
+  const [at, setAt] = useState(null); // { from, q, i }: the @name being typed and the highlighted suggestion
+  const people = at ? suggest(at.q, c, s.users, s.user.id) : [];
+  const look = () => { const t = ta.current, w = t.selectionStart === t.selectionEnd && atWord(t.value, t.selectionStart); setAt(w ? { ...w, i: at?.q === w.q ? at.i : 0 } : null); };
+  const pick = (x) => {
+    const t = ta.current;
+    t.setRangeText(`@${x.name} `, at.from, t.selectionStart, "end");
+    setText(t.value); setAt(null); grow(t); t.focus();
+  };
+  useEffect(() => { document.getElementById("at-" + at?.i)?.scrollIntoView({ block: "nearest" }); }, [at?.i]);
   const onKey = (e) => {
+    if (people.length && !e.isComposing) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], x = people[at.i];
+      if (step) { e.preventDefault(); return setAt({ ...at, i: (at.i + step + people.length) % people.length }); }
+      if (e.key === "Escape") { e.stopPropagation(); return setAt(null); }
+      if ((e.key === "Tab" && !e.shiftKey) || (e.key === "Enter" && !e.shiftKey && x.name !== at.q)) { e.preventDefault(); return pick(x); }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === "Escape" && reply) setReply(null);
     else if (e.key === "ArrowUp" && !text) {
@@ -464,6 +483,11 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       onDragOver=${(e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); setDrag(true); } }}
       onDragLeave=${() => setDrag(false)}
       onDrop=${(e) => { e.preventDefault(); setDrag(false); addFiles([...e.dataTransfer.files]); }}>
+    ${people.length > 0 && html`<ul class="at-list" id="at-list" role="listbox" aria-label="People to mention" onMouseDown=${(e) => e.preventDefault()}>
+      ${people.map((x, i) => html`<li key=${x.id} id=${"at-" + i} role="option" aria-selected=${String(i === at.i)} class=${i === at.i ? "on" : ""} onClick=${() => pick(x)}>
+        ${x.id === "everyone" ? html`<span class="at-all" aria-hidden="true"><${Icon} name="friends" size=${18}/></span><b>everyone</b><small>All ${c.members.length} people here</small>`
+          : html`<${Avatar} user=${s.users[x.id]} size=${32}/><b>${displayName(s.users[x.id])}</b><small>@${x.name}</small>`}</li>`)}</ul>`}
+    <span class="sr-only" role="status">${people.length > 0 ? `${people.length} to mention. Arrow keys to choose, Enter to pick.` : ""}</span>
     ${reply && html`<div class="composer-bar">Replying to <b>${displayName(replyTo)}</b>
       <button class="icon-btn sm" onClick=${() => setReply(null)} aria-label="Cancel reply"><${Icon} name="x" size=${16}/></button></div>`}
     ${files.length > 0 && html`<ul class="staged" aria-label="Files to send">${files.map((f, i) => html`<li key=${f.url}>
@@ -482,7 +506,10 @@ function Composer({ c, title, reply, setReply, setEditing }) {
         onChange=${(e) => { addFiles([...e.target.files]); e.target.value = ""; }}/>
       <textarea id="composer" ref=${ta} rows="1" value=${text} placeholder=${`Message ${c.kind === "dm" ? "@" + (s.users[dmOther(c)]?.username || title) : title}`}
         aria-label=${`Message ${title}`} maxLength="4000"
-        onInput=${(e) => { setText(e.target.value); grow(e.target); if (e.target.value) sendTyping(c.id); }}
+        aria-autocomplete="list" aria-controls=${people.length ? "at-list" : undefined} aria-activedescendant=${people.length ? "at-" + at.i : undefined}
+        onInput=${(e) => { setText(e.target.value); grow(e.target); look(); if (e.target.value) sendTyping(c.id); }}
+        onClick=${look} onBlur=${() => setAt(null)}
+        onKeyUp=${(e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && look()}
         onKeyDown=${onKey}
         onPaste=${(e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } }}/>
       ${empty ? html`<button class="icon-btn" onClick=${voice.start} aria-label="Record a voice message" title="Record a voice message"><${Icon} name="mic" size=${20}/></button>`

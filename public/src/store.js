@@ -4,6 +4,7 @@
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
+import { mentions } from "./lib/format.js";
 import { forgetChatKeys } from "./lib/e2ee.js";
 import { setupDevice, useSavedKeys, reveal, revealLast, seal, scheduleFill, onKeyCopy, onKeyVersion, onDevice, refreshChat } from "./secure.js";
 
@@ -42,6 +43,7 @@ const blank = () => ({
   statuses: {}, // user id -> { emoji, label, expires_at }: how they feel right now
   devices: {}, kver: {}, device: null, encryptionError: null, // encryption: see secure.js
   extras: {}, // user id -> 4leaf DMs profile extras { banner_path, accent, links, activity_kind, activity_text }
+  pinged: {}, // ids of chats where an unread message mentions you
   notes: {}, // user id -> your private note about them ("" for none), once loaded
 });
 export const S = { status: "loading", error: null, live: "connecting", online: navigator.onLine, openCid: null, ...blank() };
@@ -368,6 +370,8 @@ export const topicChats = (tid) => Object.values(S.convos).filter((c) => c.topic
 export const topicUnread = (tid) => topicChats(tid).reduce((n, c) => n + (c.unread || 0), 0);
 export const homeUnread = () => convoList().reduce((n, c) => n + (c.unread || 0), 0);
 export const unreadTotal = () => Object.values(S.convos).reduce((n, c) => n + (c.unread || 0), 0);
+/** Is there an unread message in this chat that mentions you? (Ones that came while DMs was closed: only the last message is known.) */
+export const pingedIn = (c) => c.unread > 0 && (!!S.pinged[c.id] || (c.last_author !== S.user.id && !S.blocked[c.last_author] && mentions(c.last_body, c, S.users, S.user.id)));
 /** The other person in a DM. */
 export const dmOther = (c) => c?.kind === "dm" ? c.members.find((id) => id !== S.user.id) : null;
 
@@ -419,7 +423,7 @@ export function markRead(cid, fresh = false) {
   const c = S.convos[cid];
   if (!c || document.visibilityState !== "visible") return;
   const had = c.unread;
-  c.unread = 0; notify();
+  c.unread = 0; delete S.pinged[cid]; notify();
   if (!had && !fresh) return;
   clearTimeout(readTimers[cid]);
   readTimers[cid] = setTimeout(() => { delete readTimers[cid]; sb.rpc("dm_mark_read", { cid }); }, 400);
@@ -717,7 +721,11 @@ async function onMessage({ eventType, new: n, old: o }) {
     if (n.created_at >= (c.last_message_at || "")) Object.assign(c, lastFields(n), { last_message_at: n.created_at });
     if (n.author_id !== S.user.id && n.kind === "text") {
       if (n.conversation_id === S.openCid && document.visibilityState === "visible") markRead(n.conversation_id, true);
-      else { c.unread = (c.unread || 0) + 1; play("receive"); }
+      else {
+        if (!c.unread) delete S.pinged[c.id]; // read on another device since
+        c.unread = (c.unread || 0) + 1; play("receive");
+        if (!S.blocked[n.author_id] && mentions(n.body, c, S.users, S.user.id)) S.pinged[c.id] = true;
+      }
       if (S.typing[c.id]) delete S.typing[c.id][n.author_id];
     }
     // A system line ("added @maya") means the member list changed.

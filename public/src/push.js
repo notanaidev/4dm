@@ -60,6 +60,10 @@ hooks.ready.add(async () => {
   const sub = S.push === "on" && (await reg?.pushManager.getSubscription());
   if (sub) save(sub).catch(() => {});
 });
+// Your username, where the service worker can read it: it decrypts messages itself, so it can say "mentioned you".
+const WHO = "4dm-me";
+hooks.ready.add(() => globalThis.caches?.open(WHO).then((c) => c.put("me", new Response(S.me.username))).catch(() => {}));
+hooks.signOut.add(() => globalThis.caches?.delete(WHO));
 // Signing out: stop this device getting the account's notifications.
 hooks.signOut.add(() => (S.push === "on" ? disablePush() : null));
 

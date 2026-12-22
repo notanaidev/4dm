@@ -105,6 +105,9 @@ keys from devices this device has already checked.
 - **Profiles:** a banner, profile colour, up to 5 links, and "Playing / Listening to / Watching", set in
   Settings (stored in 4dm's own `dm_profiles`, not 4leaf's profiles). Private notes about people, seen only
   by you. Schema: `supabase/profiles-notes.sql`.
+- **@mentions:** type `@` for a list of the people in the chat, or `@everyone` in groups and topics. A message that mentions
+  you is highlighted, its chat gets an `@` badge, and the notification says "mentioned you". They're plain text inside the
+  encrypted message, so your device finds them itself and the server never knows who was mentioned.
 - **Appearance:** dark, light or match the device; a pick of 4 ringtones; a first-visit tour (replay in Settings).
 - **Statuses:** say how you feel ("🍔 Hungry", "😴 Sleepy", or your own words) for an
   hour, 4 hours, today or this week. Only friends and people you share a chat with see it.

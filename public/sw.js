@@ -144,6 +144,12 @@ async function noteText(e) {
   return raw || priv ? decryptNote(e, priv, raw) : null;
 }
 self.noteText = noteText;
+/** @you or @everyone, found the way src/lib/format.js does. The app saves your username when it opens (push.js). */
+async function mentionsMe(text) {
+  const me = await (await caches.match(BASE + "me", { cacheName: "4dm-me" }))?.text();
+  return new RegExp(`(^|[^A-Za-z0-9_])@(${me ? me + "|" : ""}everyone)(?![A-Za-z0-9_])`, "i").test(text);
+}
+self.mentionsMe = mentionsMe;
 
 self.addEventListener("push", (e) => {
   let n;
@@ -154,7 +160,9 @@ self.addEventListener("push", (e) => {
         const text = await noteText(n.enc);
         // The server wrote "New message" in its place; swap in the real text (a function, so "$&" in it stays as typed).
         const said = text?.replace(/^(🎵 .+)\nhttps:\/\/youtu\.be\/\S+$/u, "$1"); // a song: its name, without the link
-        if (said) n.body = n.body.replace(/New message$/, () => (said.length > 140 ? said.slice(0, 139) + "…" : said));
+        const short = said?.length > 140 ? said.slice(0, 139) + "…" : said;
+        if (said) n.body = said === text && await mentionsMe(text).catch(() => false) ? n.body.replace(/: New message$|^New message$/, (x) => (x[0] === ":" ? " mentioned you: " : "Mentioned you: ") + short)
+          : n.body.replace(/New message$/, () => short);
       } catch {} // couldn't decrypt here: "New message" stays
     }
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

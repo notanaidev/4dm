@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  convoTitle, lastLine, groupMessages, linkify, mediaURL, fitBox, typingText, initials, usernameProblem, stamp,
+  convoTitle, lastLine, groupMessages, linkify, mediaURL, fitBox, typingText, initials, usernameProblem, stamp, richText, namesIn, mentions, atWord, suggest,
 } from "../public/src/lib/format.js";
 import { ago, dayLabel, MIN, HOUR, DAY } from "../public/src/lib/time.js";
 
@@ -85,4 +85,30 @@ test("time labels", () => {
   const clock = () => "9:41";
   assert.equal(stamp(new Date(now).toISOString(), now, clock), "Today at 9:41");
   assert.equal(stamp(new Date(now - DAY).toISOString(), now, clock), "Yesterday at 9:41");
+});
+
+test("@names: only people in the chat, whole names, never inside links or songs", () => {
+  const c = { kind: "group", members: ["me", "maya", "theo"] }, names = namesIn(c, users);
+  assert.deepEqual(richText("hey @Maya_O, @theo_l! @priya", names), [
+    { text: "hey " }, { text: "@Maya_O", at: "maya" }, { text: ", " }, { text: "@theo_l", at: "theo" }, { text: "! @priya" }]);
+  assert.deepEqual(richText("@maya_ox a@maya_o @constructor", names), [{ text: "@maya_ox a@maya_o @constructor" }]);
+  assert.deepEqual(richText("https://x.com/@maya_o", names), [{ text: "https://x.com/@maya_o", href: "https://x.com/@maya_o" }]);
+  const u = { ...users, kiro: { id: "kiro", username: "kiro" } }, g = { kind: "group", members: ["kiro", "maya"] }, dm = { ...g, kind: "dm" };
+  assert.equal(mentions("yo @kiro", g, u, "kiro"), true);
+  assert.equal(mentions("yo @maya_o", g, u, "kiro"), false);
+  assert.equal(mentions("@everyone pizza", g, u, "kiro"), true);
+  assert.equal(mentions("@everyone pizza", dm, u, "kiro"), false);
+  assert.equal(mentions("🎵 Live @kiro\nhttps://youtu.be/F0B7HDiY-10", g, u, "kiro"), false);
+  assert.equal(mentions(null, g, u, "kiro"), false);
+});
+
+test("typing @ suggests people by username or name", () => {
+  assert.deepEqual(atWord("hi @ma", 6), { from: 3, q: "ma" });
+  assert.deepEqual(atWord("@", 1), { from: 0, q: "" });
+  assert.equal(atWord("me@ma", 5), null);
+  assert.equal(atWord("@maya ", 6), null);
+  const c = { kind: "group", members: ["me", "maya", "theo", "priya"] };
+  assert.deepEqual(suggest("", c, users, "me").map((x) => x.name), ["maya_o", "priya", "theo_l", "everyone"]);
+  assert.deepEqual(suggest("pri", c, users, "me").map((x) => x.id), ["priya"]);
+  assert.deepEqual(suggest("ev", { ...c, kind: "dm" }, users, "me"), []);
 });

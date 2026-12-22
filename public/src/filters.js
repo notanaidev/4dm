@@ -43,6 +43,16 @@ export function faceOf(marks, w, h) {
 }
 const skin = (f, color) => { g.beginPath(); OUTLINE.forEach((i) => g.lineTo(...f.p(i))); g.closePath(); g.fillStyle = color; g.fill(); };
 
+/** A soft closed line through points of the face, `grow` times its size, with slightly uneven edges like something painted on. */
+const loop = (shape, f, ids, grow, rough = 0) => {
+  const pts = ids.map((i) => f.p(i)), cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const at = pts.map(([x, y], i) => { const k = grow + (rnd(i + ids[0]) - .5) * rough; return [cx + (x - cx) * k, cy + (y - cy) * k]; });
+  const half = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  shape.moveTo(...half(at.at(-1), at[0]));
+  at.forEach((p, i) => shape.quadraticCurveTo(...p, ...half(p, at[(i + 1) % at.length])));
+  shape.closePath();
+};
+
 // Pieces several filters share
 const snout = (f, color, shine = "rgba(255,255,255,.55)") => f.at(NOSE, () => { fill("M-13,-5 C-13,-12 13,-12 13,-5 C13,3 5,10 0,10 C-5,10 -13,3 -13,-5Z", color); oval(-4, -6, 4.5, 2, shine, -.2); });
 const whiskers = (f, color) => f.at(LIP, () => both(() => { line("M22,-4 Q42,-12 60,-11 M22,1 Q44,0 63,4 M21,6 Q40,11 57,19", color, 1.5); for (const [x, y] of [[13, -3], [17, 3], [11, 4]]) oval(x, y, 1.1, 1.1, color); }));
@@ -61,7 +71,32 @@ const falling = (w, h, t, n, draw, speed = .16) => { for (let i = 0; i < n; i++)
 const hat = (f, draw) => f.at(TOP, draw);
 
 // ---------- The filters ----------
+const LIPS = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+const SOCKETS = [[70, 63, 105, 66, 107, 55, 189, 244, 121, 120, 119, 118, 117, 111, 143, 156], [300, 293, 334, 296, 336, 285, 413, 464, 350, 349, 348, 347, 346, 340, 372, 383]];
+const CLAY = [151, 337, 299, 333, 298, 301, 368, 447, 366, 401, 435, 367, 364, 394, 395, 369, 396, 175, 171, 140, 170, 169, 135, 138, 215, 177, 137, 227, 139, 71, 68, 104, 69, 108]; // just inside the edge of the face
 const FACE = {
+  spa(f) {
+    const mask = new Path2D();
+    loop(mask, f, CLAY, 1.06, .02); SOCKETS.forEach((s) => loop(mask, f, s, 1.17, .08)); loop(mask, f, LIPS, 1.12, .05); loop(mask, f, [195, 281, 275, 279, 358, 327, 2, 98, 129, 49, 45, 51], .94, .06);
+    fill(mask, "rgba(190,208,164,.9)"); // evenodd: the eyes, nose and lips stay clear
+    g.save(); g.clip(mask, "evenodd");
+    f.at(NOSE, () => {
+      for (let i = 0; i < 70; i++) { // smears, in every direction
+        g.save(); g.translate((rnd(i) - .5) * 100, rnd(i + 200) * 112 - 60); g.rotate((rnd(i + 90) - .5) * 2.4);
+        const w = 7 + rnd(i + 400) * 15;
+        g.beginPath(); g.moveTo(-w, 0); g.quadraticCurveTo(0, (rnd(i + 33) - .5) * 18, w, 0);
+        g.strokeStyle = i % 3 ? `rgba(228,238,204,${.07 + rnd(i) * .16})` : `rgba(118,142,112,${.06 + rnd(i) * .13})`; g.lineWidth = 1.5 + rnd(i + 7) * 7; g.lineCap = "round"; g.stroke(); g.restore();
+      }
+      for (let i = 0; i < 60; i++) oval((rnd(i + 500) - .5) * 100, rnd(i + 600) * 112 - 60, .5 + rnd(i) * .5, .5, "rgba(96,112,78,.35)");
+    });
+    g.strokeStyle = "rgba(108,130,96,.5)"; g.lineWidth = f.size * .014; g.stroke(mask); // a thicker, darker edge
+    g.restore();
+    f.at(127, () => { // a hibiscus tucked by the ear
+      g.translate(-13, 0); g.rotate(-.25); g.scale(.86, .86);
+      for (let i = 0; i < 5; i++) { g.save(); g.rotate(i * TAU / 5); fill("M0,0 C-9,-5 -13,-15 -9,-22 C-7,-25 -4,-23 -2,-26 C0,-28 3,-24 6,-25 C11,-22 12,-9 0,0Z", glow(0, 0, 27, "#a3123c", "#ee4468", "#ff8a9e")); line("M0,-3 Q-2,-12 -3,-21 M0,-3 Q2,-12 4,-20", "rgba(255,205,212,.5)", .6); g.restore(); }
+      line("M0,0 Q-7,2 -15,-3", "#f7c7a0", 1.8); for (let i = 0; i < 9; i++) oval(-9 - i * .9, .8 - i * .55 + (i % 2 ? 2 : -2), 1, 1, "#ffc83d");
+    });
+  },
   puppy(f) {
     f.at(TOP, () => both(() => { fill("M22,-24 C36,-46 62,-44 72,-20 C82,8 82,46 68,58 C54,66 47,40 44,12 C42,-4 32,-14 22,-24Z", down(-40, 60, "#a8683c", "#6b3d20")); fill("M40,-22 C54,-30 64,-16 68,4 C71,24 68,42 62,46 C55,42 55,18 51,2 C49,-8 46,-16 40,-22Z", "rgba(60,28,12,.45)"); }));
     f.at(f.mid(...EYES[1]), () => oval(3, -4, 23, 24, "rgba(122,72,38,.42)", .3));
@@ -169,12 +204,12 @@ const look = (name) => ({ look: LOOKS.indexOf(name) });
 
 /** group: which tab it's under. `mouth`: only shows with your mouth open. */
 export const FILTERS = [
-  ["puppy", "Puppy", "🐶"], ["kitty", "Kitty", "🐱"], ["bunny", "Bunny", "🐰"], ["fox", "Fox", "🦊"], ["bear", "Bear", "🐻"], ["panda", "Panda", "🐼"],
+  ["spa", "Spa day", "🌺"], ["puppy", "Puppy", "🐶"], ["kitty", "Kitty", "🐱"], ["bunny", "Bunny", "🐰"], ["fox", "Fox", "🦊"], ["bear", "Bear", "🐻"], ["panda", "Panda", "🐼"],
   ["santa", "Santa", "🎅"], ["reindeer", "Reindeer", "🦌"], ["crown", "Royal", "👑"], ["flowers", "Flowers", "🌸"], ["butterflies", "Butterflies", "🦋"], ["freckles", "Freckles", "☺️"],
   ["angel", "Angel", "😇"], ["devil", "Devil", "😈"], ["shades", "Shades", "😎"], ["hearts", "Heart glasses", "💗"], ["nerd", "Nerd", "🤓"], ["gent", "Gentleman", "🎩"],
   ["pirate", "Pirate", "🏴‍☠️"], ["hero", "Hero", "🦸"], ["astronaut", "Astronaut", "🧑‍🚀"], ["alien", "Alien", "👽"], ["vampire", "Vampire", "🧛"], ["clown", "Clown", "🤡"],
   ["party", "Party", "🥳"], ["love", "In love", "😍"], ["rich", "Rich", "🤑"], ["dizzy", "Dizzy", "😵‍💫"],
-].map(([id, name, icon]) => ({ id, name, icon, group: "Faces", draw: FACE[id] })).concat([
+].map(([id, name, icon]) => ({ id, name, icon, group: "Faces", draw: FACE[id], ...(id === "spa" && look("dreamy")) })).concat([
   ["bigeyes", "Big eyes", "👀"], ["bigmouth", "Big mouth", "👄"], ["bignose", "Big nose", "👃"], ["bighead", "Big brain", "🧠"], ["tiny", "Tiny face", "🤏"], ["cheeks", "Chubby cheeks", "🐹"],
   ["baby", "Baby face", "👶"], ["swirl", "Swirl", "🌀"],
 ].map(([id, name, icon]) => ({ id, name, icon, group: "Funny", warp: WARP[id] })), [

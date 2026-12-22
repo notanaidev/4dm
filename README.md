@@ -87,6 +87,9 @@ keys from devices this device has already checked.
 - **Ringing:** an incoming call plays a looping ringtone while 4dm is open (it starts at your first tap
   if the browser blocked sound), and you hear a ringback tone while calling. With 4dm closed, the call
   notification comes again every 6 s for about 30 s, until someone answers or the call ends.
+- **Camera filters:** the mask button in a video call: face filters, funny warps and colour looks, plus background blur. They're
+  drawn on your device (WebGL and MediaPipe face mesh, about 10 MB the first time), and what's sent is the finished picture.
+  To add one, add a line to `FILTERS` in `public/src/filters.js`.
 - **Songs:** the music button in a call's controls plays a song in the call and leaves it in the chat as a card (an
   ordinary encrypted message with a YouTube link in it). Anyone can replay a card for themselves. In a call, whoever taps Listen hears it at the same place, anyone listening can pause or skip for
   everyone, and mute is only for you. The sound comes from YouTube's own player in an iframe, driven by messages, so no

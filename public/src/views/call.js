@@ -3,7 +3,7 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useStore, dmOther, S } from "../store.js";
 import { go } from "../router.js";
-import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat, toggleBlur } from "../call.js";
+import { startCall, joinCall, declineCall, hangUp, toggleMic, toggleCam, flipCam, toggleShare, canShare, turnShare, volumeOf, setVolume, sendBoard, floatCall, canFloat, toggleBlur, setFilter } from "../call.js";
 import { Avatar, signal, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { openSongs } from "./music.js";
@@ -119,25 +119,50 @@ export function CallStage({ c }) {
     </div>
     ${expanded && html`<div class="tiles" data-n=${peers.length + 1} data-screen=${call.screen || peers.some(([, p]) => p.screen) ? "" : undefined}>
       ${peers.map(([uid, p]) => html`<${Tile} key=${uid} user=${s.users[uid]} stream=${p.stream} cam=${p.cam} mic=${p.mic} screen=${p.screen} state=${p.state} speaking=${p.speaking} board=${p.board} away=${p.away} weak=${p.weak} quality=${p.quality}/>`)}
-      <${Tile} user=${s.me} stream=${call.screenStream || call.blur?.stream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
+      <${Tile} user=${s.me} stream=${call.screenStream || call.fx?.stream || call.blur?.stream || call.local} cam=${call.cam} mic=${call.mic} screen=${!!call.screen} info=${call.screen && call.upright && call.info} speaking=${call.speaking} board=${call.board} me mirror=${call.facing === "user"}/>
     </div>`}
     ${call.shareLost && html`<div class="share-lost" role="status"><span>Your screen sharing stopped when you left DMs.</span>
       <button class="btn btn-sun sm" onClick=${toggleShare}><${Icon} name="screen" size=${16}/>Share again</button></div>`}
     ${peers.map(([uid, p]) => html`<${Media} key=${"a" + uid} stream=${p.stream} volume=${volumeOf(uid)}/>`)}
+    ${expanded && call.cam && !call.screen && html`<${FilterTray} call=${call}/>`}
     <${Controls} call=${call}/>
   </section>`;
 }
 
+const tray = signal(false);
+/** Pick a camera filter: a row to swipe through, in groups. */
+function FilterTray({ call }) {
+  const open = tray.use();
+  const [all, setAll] = useState(null), [group, setGroup] = useState("Faces"), row = useRef();
+  useEffect(() => { if (open && !all) import("../filters.js").then((m) => setAll(m.FILTERS), () => tray.set(false)); }, [open]);
+  useEffect(() => { row.current?.scrollTo({ left: 0 }); }, [group]);
+  if (!open || !all) return null;
+  const on = all.find((f) => f.id === call.filter);
+  const hint = call.filtering ? "Getting it ready…" : call.noFace ? "Show your face to the camera" : on?.mouth ? "Open your mouth!" : on ? `${on.name} is on` : "Everyone in the call sees your filter";
+  return html`<div class="fx-tray" role="group" aria-label="Filters">
+    <div class="fx-top">
+      ${[...new Set(all.map((f) => f.group))].map((k) => html`<button key=${k} class=${"fx-tab" + (k === group ? " on" : "")} aria-pressed=${String(k === group)} onClick=${() => setGroup(k)}>${k}</button>`)}
+      <button class=${"fx-tab fx-blur" + (call.blur ? " on" : "") + (call.blurring ? " busy" : "")} aria-pressed=${String(!!call.blur)} onClick=${toggleBlur} aria-label="Blur your background" title="Blur your background"><${Icon} name="blur" size=${16}/>Blur</button>
+    </div>
+    <div class="fx-row" ref=${row}>
+      <button class=${"fx" + (!on ? " on" : "")} aria-pressed=${String(!on)} onClick=${() => setFilter(null)}><span class="fx-pic"><${Icon} name="block" size=${26}/></span>None</button>
+      ${all.filter((f) => f.group === group).map((f) => html`<button key=${f.id} class=${"fx" + (f === on ? " on" : "")} aria-pressed=${String(f === on)} onClick=${() => setFilter(f === on ? null : f)}>
+        <span class=${"fx-pic" + (call.filtering === f.id ? " busy" : "")} aria-hidden="true">${f.icon}</span>${f.name}</button>`)}
+    </div>
+    <p class="fx-hint" role="status">${hint}</p>
+  </div>`;
+}
+
 function Controls({ call, small }) {
-  const sz = small ? 18 : 22;
+  const sz = small ? 18 : 22, open = tray.use();
   return html`<div class=${"call-controls" + (small ? " small" : "")}>
     ${!small && html`<button class="round" onClick=${openSongs} aria-label="Play music" title="Play music in the call"><${Icon} name="music" size=${sz}/></button>`}
     <button class=${"round" + (call.mic ? "" : " off")} onClick=${toggleMic} aria-pressed=${String(!call.mic)} aria-label=${call.mic ? "Mute" : "Unmute"} title=${call.mic ? "Mute" : "Unmute"}>
       <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz} fill=${!call.mic}/></button>
     ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>
       <${Icon} name=${call.cam ? "video" : "videoOff"} size=${sz} fill=${!call.cam}/></button>
-    ${call.cam && !call.screen && html`<button class=${"round" + (call.blur ? " on" : "") + (call.blurring ? " busy" : "")} onClick=${toggleBlur} aria-pressed=${String(!!call.blur)}
-      aria-label=${call.blur ? "Stop blurring your background" : "Blur your background"} title=${call.blurring ? "Starting blur…" : call.blur ? "Stop blurring background" : "Blur background"}><${Icon} name="blur" size=${sz}/></button>`}
+    ${!small && call.cam && !call.screen && html`<button class=${"round" + (call.filter || call.blur ? " on" : "")} onClick=${() => tray.set(!open)} aria-expanded=${String(open)}
+      aria-label=${open ? "Close filters" : "Filters"} title="Filters and background blur"><${Icon} name="mask" size=${sz} fill=${!!(call.filter || call.blur)}/></button>`}
     ${call.cam && !call.screen && html`<button class="round" onClick=${flipCam} aria-label="Switch camera" title="Switch camera"><${Icon} name="flip" size=${sz}/></button>`}
     ${call.upright && html`<button class="round" onClick=${turnShare} aria-label="Turn your shared screen a quarter turn" title="Turn shared screen"><${Icon} name="refresh" size=${sz}/></button>`}
     ${canShare() && html`<button class=${"round" + (call.screen ? " on" : "")} onClick=${toggleShare} aria-pressed=${String(!!call.screen)}

@@ -127,7 +127,7 @@ export function hangUp(why) {
   clearInterval(pingTimer); clearTimeout(aloneTimer);
   Object.values(c.peers).forEach((p) => p.pc.close());
   c.local.getTracks().forEach((t) => t.stop());
-  c.screen?.stop(); c.upright?.stop(); c.blur?.stop();
+  c.screen?.stop(); c.upright?.stop(); c.blur?.stop(); c.fx?.stop();
   if (chan) { sb.removeChannel(chan); chan = null; }
   wake?.release?.().catch(() => {}); wake = null;
   rpc("dm_call_leave", { call: c.id }).catch(() => {});
@@ -228,7 +228,7 @@ async function stopShare(c) {
 }
 
 // What goes out in the video slot: your screen while sharing, otherwise your camera if it's on.
-const outVideo = (c) => c.upright?.out || c.screen || (c.cam && (c.blur?.out || c.local.getVideoTracks()[0])) || null;
+const outVideo = (c) => c.upright?.out || c.screen || (c.cam && (c.fx?.out || c.blur?.out || c.local.getVideoTracks()[0])) || null;
 
 // iPad Safari reports itself as a Mac; touch gives it away.
 const isIPad = () => navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent);
@@ -278,7 +278,7 @@ const sender = (pc, kind) => pc.getTransceivers().find((t) => t.receiver.track?.
 // ---------- Background blur ----------
 // Google's MediaPipe selfie model (bundled in vendor/mediapipe, about 6 MB, fetched the first time blur is turned on)
 // marks which pixels are you; you're drawn sharp over a softened copy of the picture, and that's what gets sent.
-const SEG = "/src/vendor/mediapipe/";
+const SEG = new URL("vendor/mediapipe/", import.meta.url).href; // DMs also runs under /dm/
 let segLoad = null;
 function loadSeg() {
   segLoad ||= new Promise((ok, fail) => {
@@ -335,6 +335,24 @@ export async function toggleBlur() {
     else { c.blur = b; setBlurPref(true); await setVideo(outVideo(c)); }
   } catch (e) { toast(/blur/.test(e.message) ? e.message : "Background blur doesn't work on this device.", "error"); }
   c.blurring = false; notify();
+}
+
+// ---------- Filters ----------
+/** Put a filter from filters.js on your camera, over the blur if that's on; null takes it off. Everyone in the call sees it. */
+export async function setFilter(f) {
+  const c = S.call;
+  if (!c || c.filtering) return;
+  if (!f) { c.fx?.stop(); c.fx = null; c.filter = null; c.noFace = false; await setVideo(outVideo(c)); return notify(); }
+  c.filtering = f.id; notify();
+  try {
+    const { startFilters } = await import("./filters.js");
+    const fx = c.fx || startFilters(() => c.blur?.out || c.local.getVideoTracks()[0], (found) => { c.noFace = !found; notify(); });
+    try { await fx.use(f); } catch (e) { if (!c.fx) fx.stop(); throw e; }
+    if (S.call !== c) return fx.stop();
+    c.filter = f.id;
+    if (!c.fx) { c.fx = fx; await setVideo(outVideo(c)); }
+  } catch (e) { console.warn("filter", e); toast(/filters/.test(e?.message) ? e.message : "Filters don't work on this device.", "error"); }
+  c.filtering = null; notify();
 }
 
 // ---------- Floating call window ----------

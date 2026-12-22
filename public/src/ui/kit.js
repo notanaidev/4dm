@@ -71,6 +71,17 @@ export function useFocusTrap(onClose, active = true) {
   }, [active]);
   return ref;
 }
+// iPhones and iPads lay their keyboard over the page instead of making it shorter, which would hide the bottom of a sheet.
+// --kb-top and --kb: how much of the screen is out of sight above and below, for .scrim to stay clear of.
+const view = globalThis.visualViewport;
+const fitView = () => {
+  const zoomed = view.scale > 1.01, top = zoomed ? 0 : view.offsetTop, root = document.documentElement;
+  root.style.setProperty("--kb-top", `${Math.round(top)}px`);
+  root.style.setProperty("--kb", `${zoomed ? 0 : Math.max(0, Math.round(root.clientHeight - top - view.height))}px`);
+};
+view?.addEventListener("resize", fitView);
+view?.addEventListener("scroll", fitView);
+
 /** A full screen, or with `small` a popup, for a quick question or a single field. `quiet`: a small title, for screens with their own. */
 export function Sheet({ title, onClose, children, small, wide, quiet, footer }) {
   const ref = useFocusTrap(onClose);

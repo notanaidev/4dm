@@ -2,7 +2,7 @@
 // The sound comes from YouTube's own player in an iframe. This talks to it with messages instead of loading YouTube's
 // script, because a script on this page could read your chat keys. Nothing contacts YouTube until you press play.
 import { signal, toast } from "./ui/kit.js";
-import { S, sb, rpc, send, hooks, notify, messageBody, loadMessages } from "./store.js";
+import { S, sb, rpc, send, discard, hooks, notify, messageBody, loadMessages } from "./store.js";
 import { songOf, songText, placeIn, songLive } from "./lib/song.js";
 
 export const PLAYER = "https://www.youtube-nocookie.com";
@@ -39,8 +39,9 @@ function watchStuck() {
 addEventListener("message", (e) => {
   if (e.origin !== PLAYER || !frame || e.source !== frame.contentWindow) return;
   let m; try { m = JSON.parse(e.data); } catch { return; }
-  if (!heard) { heard = true; cmd("addEventListener", "onError"); cmd("addEventListener", "onStateChange"); }
+  if (!heard) { heard = true; cmd("addEventListener", "onError"); cmd("addEventListener", "onStateChange"); cmd("addEventListener", "onAutoplayBlocked"); }
   if (m.event === "onError") return failed();
+  if (m.event === "onAutoplayBlocked") return patch({ stuck: true }); // iPhones often want a tap on the video itself
   if (m.event === "onStateChange") return onState(m.info);
   const i = m.info;
   if (!i || typeof i !== "object" || !playing.get()) return;
@@ -189,5 +190,6 @@ export async function findSongs(q) {
 export async function sendSong(cid, song) {
   if (!S.msgs[cid]) await loadMessages(cid); // in the call, but looking at something else
   const [m] = await send(cid, { text: songText(song) });
-  if (!m.pending) await playTogether(cid, m.id, songOf(m.body));
+  if (m.pending) { discard(cid, m.id); throw new Error("Couldn't put that song on. Check your connection and try again."); }
+  await playTogether(cid, m.id, songOf(m.body));
 }

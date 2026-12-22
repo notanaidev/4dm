@@ -107,6 +107,8 @@ keys from devices this device has already checked.
 - **Profiles:** a banner, profile colour, up to 5 links, and "Playing / Listening to / Watching", set in
   Settings (stored in 4dm's own `dm_profiles`, not 4leaf's profiles). Private notes about people, seen only
   by you. Schema: `supabase/profiles-notes.sql`.
+- **You, in the corner:** a floating bar with your picture, name and status (tap it for your profile, status and settings) and a
+  bell that opens What's new: friend requests and unread chats, mentions first (`public/src/views/mebar.js`).
 - **@mentions:** type `@` for a list of the people in the chat, or `@everyone` in groups and topics. A message that mentions
   you is highlighted, its chat gets an `@` badge, and the notification says "mentioned you". They're plain text inside the
   encrypted message, so your device finds them itself and the server never knows who was mentioned.

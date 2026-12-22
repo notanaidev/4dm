@@ -97,6 +97,24 @@ export function Sheet({ title, onClose, children, small, wide, quiet, footer }) 
   </div>`;
 }
 
+// ---- Menu ----
+/** A small popup menu with Escape and outside-click to close. `face` and `cls`: what its button shows, instead of an icon. */
+export function Menu({ open, setOpen, label, children, icon = "more", face, cls = "icon-btn" }) {
+  const ref = useRef();
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const key = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", key);
+    ref.current?.querySelector("[role=menuitem]")?.focus();
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return html`<span class="menu-wrap" ref=${ref}>
+    <button class=${cls} aria-haspopup="menu" aria-expanded=${String(open)} aria-label=${face ? undefined : label} title=${label} onClick=${() => setOpen(!open)}>${face || html`<${Icon} name=${icon} size=${20}/>`}</button>
+    ${open && html`<div class="menu" role="menu" aria-label=${label}>${children}</div>`}
+  </span>`;
+}
+
 // ---- Avatars ----
 /** The person's 4leaf picture, or their initials on black like 4leaf. */
 /** `decorative`: a mouse shortcut beside a name button that does the same thing, so screen readers skip it. */

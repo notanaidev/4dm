@@ -237,13 +237,30 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.6); }
 .convo.unread .convo-main small { color: var(--paper); }
 .convo.on .convo-main small { color: var(--soft); }
 .side-empty { padding: 20px 10px; color: var(--muted); display: grid; gap: 12px; justify-items: start; font-size: 14px; }
-.me-bar { display: flex; align-items: center; gap: 4px; margin: 0 8px max(8px, env(safe-area-inset-bottom)); padding: 7px; border-radius: 8px; background: var(--ink-2); }
-.me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 6px; text-align: left; }
-.me:hover { background: var(--raise); }
-.me span { min-width: 0; display: grid; }
-.me b, .me small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.me b { font-size: 14px; font-weight: 600; }
-.me small { font-size: 12px; color: var(--muted); }
+/* You, floating in the corner: your picture a little bigger than the bar. Computers and iPads: over the nav rail and the chat list. */
+.me-bar { position: relative; z-index: 6; display: flex; align-items: center; gap: 8px; height: 56px; margin: 12px 8px max(10px, env(safe-area-inset-bottom)); padding: 0 8px 0 0; border-radius: 16px; background: var(--ink-3); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+.me-bar .menu-wrap { flex: 1; min-width: 0; }
+.me-bar .menu { left: 0; right: auto; top: auto; bottom: 64px; min-width: 240px; border-radius: 16px; }
+.me-bar .menu button { height: 48px; border-radius: 11px; font-size: 15px; }
+.me { width: 100%; height: 56px; display: flex; align-items: center; gap: 12px; text-align: left; border-radius: 16px; }
+.me > .av-wrap, .me > .avatar { flex: none; margin: -4px 0 -4px -2px; }
+.me-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.me b { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 650; }
+.me b > span, .me small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.me b > svg { flex: none; color: var(--muted); transition: transform .2s var(--ease); }
+.me[aria-expanded="true"] b > svg { transform: rotate(180deg); }
+.me small { font-size: 13px; color: var(--muted); }
+.me-mood { flex: none; font-style: normal; font-size: 13px; line-height: 1; padding: 4px 6px; border-radius: 7px; background: var(--raise-2); }
+.me-bell { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 40px; padding: 0 11px; border-radius: 12px; background: var(--raise); color: var(--soft); }
+.me-bell:hover { background: var(--raise-2); color: var(--paper); }
+@media (min-width: 900px) {
+  :root { --me-h: calc(66px + max(10px, env(safe-area-inset-bottom))); } /* the bar and the gap above it */
+  .me-bar { position: fixed; z-index: 31; left: 10px; bottom: max(10px, env(safe-area-inset-bottom)); width: calc(var(--side) + var(--side-w) - 18px); margin: 0; }
+  body:not([data-nav="off"]) .appnav { padding-bottom: var(--me-h); }
+  .side-scroll { padding-bottom: var(--me-h); }
+  .sidebar .push-tip { margin-bottom: var(--me-h); }
+  .side-scroll:has(+ .push-tip) { padding-bottom: 12px; }
+}
 
 /* Pages */
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -583,12 +600,12 @@ video.attach { background: #000; }
 .round.accept { background: var(--sun); color: var(--on-sun); }
 .round.accept:hover { background: var(--sun-2); color: var(--on-sun); }
 .round.big { width: 64px; height: 64px; }
-.call-dock { position: fixed; z-index: 30; left: calc(var(--side) + 8px); bottom: calc(74px + env(safe-area-inset-bottom)); width: calc(var(--side-w) - 16px);
+.call-dock { position: fixed; z-index: 30; left: calc(var(--side) + 8px); bottom: calc(var(--me-h, 76px) + 6px); width: calc(var(--side-w) - 16px);
   display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--ink-3); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
 .dock-main { flex: 1; min-width: 0; display: grid; text-align: left; }
 .dock-state { font-size: 12px; font-weight: 700; color: var(--sun); font-variant-numeric: tabular-nums; }
 .dock-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.layout.has-dock .side-scroll { padding-bottom: 90px; }
+.layout.has-dock .side-scroll { padding-bottom: calc(var(--me-h, 14px) + 76px); }
 .ring-scrim { z-index: 70; }
 .ring { width: min(360px, 100%); padding: 32px 24px 28px; border-radius: 16px; background: var(--ink-2); box-shadow: 0 24px 60px rgba(0,0,0,.6);
   display: grid; justify-items: center; gap: 6px; text-align: center; outline: none; animation: sheet .2s var(--ease); }
@@ -686,8 +703,12 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .music-play { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); color: var(--ink); transition: transform .12s var(--ease); }
 .music-play:active { transform: scale(.94); }
 @media (min-width: 900px) {
-  body[data-music] .side-wrap { height: calc(100% - 348px); }
-  body[data-music] .call-dock { bottom: calc(422px + env(safe-area-inset-bottom)); }
+  .music { bottom: var(--me-h); }
+  body[data-music] .side-wrap { height: calc(100% - 340px - var(--me-h)); }
+  body[data-music] .side-scroll { padding-bottom: 12px; }
+  body[data-music] .sidebar .push-tip { margin-bottom: 8px; }
+  body[data-music] .layout.has-dock .side-scroll { padding-bottom: 90px; }
+  body[data-music] .call-dock { bottom: calc(356px + var(--me-h)); }
 }
 @media (max-width: 899px) {
   .music { --music-h: 200px; left: 0; right: 0; width: auto; top: env(safe-area-inset-top); bottom: auto; flex-direction: row; border-radius: 0; background: var(--rail); }
@@ -808,8 +829,6 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 
 /* Statuses: how you feel right now */
 .mood-emoji { font-weight: 400; margin-left: 2px; }
-.me .mood, .me .mood span { display: inline; }
-.mood-btn { font-size: 18px; }
 .chat-title-text { display: grid; min-width: 0; text-align: left; }
 .chat-title-text small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .profile-mood { font-size: 16px; }

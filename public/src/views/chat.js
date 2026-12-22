@@ -6,7 +6,7 @@ import {
   toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf,
 } from "../store.js";
 import { go } from "../router.js";
-import { Avatar, Tint, Empty, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
+import { Avatar, Tint, Empty, Menu, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
 import { openProfile, openPicker } from "./people.js";
@@ -141,23 +141,6 @@ function RenameSheet({ c, onClose }) {
       <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} disabled=${busy}>Save</button>
     </form>
   <//>`;
-}
-
-/** A small popup menu with Escape and outside-click to close. */
-function Menu({ open, setOpen, label, children, icon = "more" }) {
-  const ref = useRef();
-  useEffect(() => {
-    if (!open) return;
-    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
-    const key = (e) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("pointerdown", away); document.addEventListener("keydown", key);
-    ref.current?.querySelector("[role=menuitem]")?.focus();
-    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
-  }, [open]);
-  return html`<span class="menu-wrap" ref=${ref}>
-    <button class="icon-btn" aria-haspopup="menu" aria-expanded=${String(open)} aria-label=${label} title=${label} onClick=${() => setOpen(!open)}><${Icon} name=${icon} size=${20}/></button>
-    ${open && html`<div class="menu" role="menu" aria-label=${label}>${children}</div>`}
-  </span>`;
 }
 
 function Members({ c }) {

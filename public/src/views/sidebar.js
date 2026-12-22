@@ -1,8 +1,8 @@
 // The chat column (the home screen on phones): your topics in a row, then either your DMs and groups
-// or the chats of the topic you're in, and you at the bottom.
+// or the chats of the topic you're in, and the bar with you in the corner.
 import { html, useState } from "../vendor/preact-htm.js";
 import { enablePush } from "../push.js";
-import { useStore, convoList, dmOther, isOnline, statusOf, pingedIn } from "../store.js";
+import { useStore, convoList, dmOther, isOnline, pingedIn } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, toast } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -10,7 +10,8 @@ import { sharedIn } from "../music.js";
 import { convoTitle, lastLine, displayName } from "../lib/format.js";
 import { openPicker, openSwitcher } from "./people.js";
 import { TopicRow, TopicSide, TopicBadge } from "./topics.js";
-import { Mood, openStatus } from "./status.js";
+import { Mood } from "./status.js";
+import { MeBar } from "./mebar.js";
 
 /** A DM shows the other person; a group shows its first two members overlapped. */
 export function ConvoIcon({ c, size = 36 }) {
@@ -35,14 +36,7 @@ export function Sidebar({ active, topic }) {
       <${TopicRow} topic=${t ? t.id : null}/>
       ${t ? html`<${TopicSide} t=${t} active=${active}/>` : html`<${HomeSide} active=${active}/>`}
       <${PushTip}/>
-      <div class="me-bar">
-        <button class="me" onClick=${() => go("#/settings")} title="Your account and settings">
-          <${Avatar} user=${s.me} size=${34}/><span><b>${displayName(s.me)}</b><small>${statusOf(s.me.id) ? html`<${Mood} id=${s.me.id} full/>` : "@" + s.me.username}</small></span>
-        </button>
-        <button class=${"icon-btn mood-btn" + (statusOf(s.me.id) ? " on" : "")} onClick=${openStatus} aria-label="Set your status" title="Set your status">
-          ${statusOf(s.me.id) ? html`<span aria-hidden="true">${statusOf(s.me.id).emoji}</span>` : html`<${Icon} name="smile" size=${20}/>`}</button>
-        <a href="#/settings" class=${"icon-btn" + (active === "settings" ? " on" : "")} aria-label="Settings" title="Settings"><${Icon} name="settings" size=${20} fill=${active === "settings"}/></a>
-      </div>
+      <${MeBar}/>
     </section></div>`;
 }
 

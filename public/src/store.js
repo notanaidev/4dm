@@ -35,6 +35,7 @@ const blank = () => ({
   reactions: {}, // "message|user|emoji" -> reaction row
   typing: {}, // conversation id -> { user id: expires at }
   calls: {}, // conversation id -> the call going on there (dm_calls row)
+  music: {}, // conversation id -> the song people are listening to together there (dm_music row)
   here: {}, // ids of people with 4leaf DMs open right now (who chose to show it)
   reads: {}, // conversation id -> { user id: when they last read it }
   previews: {}, // link -> { title, description, site, image } | null, or "loading"
@@ -47,7 +48,7 @@ export const S = { status: "loading", error: null, live: "connecting", online: n
 export const recovery = signal(false); // opened a password reset link
 
 // Other modules (calls, notifications) hook in here instead of store importing them.
-export const hooks = { reset: new Set(), ready: new Set(), call: new Set(), signOut: new Set() };
+export const hooks = { reset: new Set(), ready: new Set(), call: new Set(), music: new Set(), signOut: new Set() };
 
 const listeners = new Set();
 let queued = false;
@@ -132,7 +133,7 @@ async function load(user) {
   notify();
   try {
     // Everything at once; the profile decides what happens next.
-    const rest = Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), needExtras([user.id]),
+    const rest = Promise.all([loadSettings(), loadRel(), loadBlocks(), loadInbox(), loadCalls(), loadMusic(), needExtras([user.id]),
       // A device-key problem shouldn't keep you out of 4dm (Safety is where you'd fix it): sending just says why.
       setupDevice().catch((e) => { S.encryptionError = e.message; })]);
     rest.catch(() => {}); // awaited below, unless there's no profile yet
@@ -503,12 +504,13 @@ export async function toggleReaction(mid, emoji) {
 
 const uuid = () => crypto.randomUUID();
 const kindOf = (f) => (f.type.startsWith("video/") ? "video" : f.type.startsWith("audio/") ? "audio" : "image");
-/** Sends text and/or files. Each file becomes its own message; the text rides on the first. */
+/** Sends text and/or files. Each file becomes its own message; the text rides on the first.
+ *  Resolves to the messages once they're sent (or have failed: then they still have `pending`). */
 export function send(cid, { text = "", files = [], replyTo = null }) {
   const body = text.trim() || null;
   const now = Date.now();
   const items = files.length ? files.map((f, i) => ({ file: f, body: i === 0 ? body : null })) : body ? [{ file: null, body }] : [];
-  items.forEach((it, i) => {
+  const sent = items.map((it, i) => {
     const local = {
       id: uuid(), conversation_id: cid, author_id: S.user.id, kind: "text", body: it.body,
       reply_to: i === 0 ? replyTo : null, created_at: new Date(now + i).toISOString(), pending: "sending",
@@ -516,10 +518,11 @@ export function send(cid, { text = "", files = [], replyTo = null }) {
       localURL: it.file ? URL.createObjectURL(it.file) : null, progress: 0, _file: it.file, fresh: true,
     };
     S.msgs[cid].list.push(local);
-    deliver(cid, local);
     if (i === 0) play("send");
+    return deliver(cid, local).then(() => local);
   });
   notify();
+  return Promise.all(sent);
 }
 export function retrySend(cid, id) {
   const m = S.msgs[cid]?.list.find((x) => x.id === id);
@@ -662,6 +665,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_conversations" }, onConvo)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_friendships" }, () => loadRel().then(notify, () => {}))
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_calls" }, onCall)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_music" }, ({ new: n }) => { if (n?.conversation_id) { S.music[n.conversation_id] = n; hooks.music.forEach((f) => f(n.conversation_id)); notify(); } })
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topics" }, onTopic)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_members" }, onTopicMember)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_profiles" }, ({ new: n }) => { if (n?.user_id && S.users[n.user_id]) { S.extras[n.user_id] = n; notify(); } })
@@ -683,7 +687,8 @@ function subscribe() {
 /** Back after a dropped connection: anything could have changed, so reload what's on screen. */
 async function resync() {
   try {
-    await Promise.all([loadInbox(), loadRel(), loadCalls()]);
+    await Promise.all([loadInbox(), loadRel(), loadCalls(), loadMusic()]);
+    Object.keys(S.music).forEach((cid) => hooks.music.forEach((f) => f(cid)));
     for (const cid of Object.keys(S.msgs)) {
       const pending = S.msgs[cid].list.filter((m) => m.pending);
       delete S.msgs[cid];
@@ -722,6 +727,18 @@ async function onMessage({ eventType, new: n, old: o }) {
   }
   put(n.conversation_id, [n]);
   notify();
+}
+// ---------- Songs people are listening to together (the playing itself is in music.js) ----------
+async function loadMusic() {
+  try { // whatever goes wrong here, chats still open
+    const { data, error } = await sb.from("dm_music").select("*").eq("active", true);
+    if (!error) S.music = Object.fromEntries(data.map((m) => [m.conversation_id, m]));
+  } catch {}
+}
+/** One message's text, for a message that isn't loaded. */
+export async function messageBody(id) {
+  const { data } = await sb.from("dm_messages").select(MSG).eq("id", id).maybeSingle();
+  return data && (await reveal(data)).body;
 }
 // ---------- Calls going on in your chats (the calling itself is in call.js) ----------
 async function loadCalls() {

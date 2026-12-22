@@ -87,6 +87,12 @@ keys from devices this device has already checked.
 - **Ringing:** an incoming call plays a looping ringtone while 4dm is open (it starts at your first tap
   if the browser blocked sound), and you hear a ringback tone while calling. With 4dm closed, the call
   notification comes again every 6 s for about 30 s, until someone answers or the call ends.
+- **Songs:** the music button sends a song as a card (an ordinary encrypted message with a YouTube link in it). Play it
+  just for yourself, or together: whoever taps Listen hears it at the same place, anyone listening can pause or skip for
+  everyone, and mute is only for you. The sound comes from YouTube's own player in an iframe, driven by messages, so no
+  YouTube script runs on this page; YouTube is only contacted when you press play. The server knows which message is
+  playing in a chat, not which song. Schema: `supabase/music.sql`. Searching by name needs a `YOUTUBE_API_KEY` secret
+  (YouTube Data API v3, 100 searches a day); pasting a link works without it (`supabase/functions/dm-music/`).
 - **Phone notifications:** new messages, incoming and missed calls, friend
   requests. Turned on per device in Settings. On iPhone and iPad they only work
   after adding 4dm to the Home Screen (iOS 16.4 or later).

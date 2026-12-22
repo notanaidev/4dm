@@ -153,7 +153,8 @@ self.addEventListener("push", (e) => {
       try {
         const text = await noteText(n.enc);
         // The server wrote "New message" in its place; swap in the real text (a function, so "$&" in it stays as typed).
-        if (text) n.body = n.body.replace(/New message$/, () => (text.length > 140 ? text.slice(0, 139) + "…" : text));
+        const said = text?.replace(/^(🎵 .+)\nhttps:\/\/youtu\.be\/\S+$/u, "$1"); // a song: its name, without the link
+        if (said) n.body = n.body.replace(/New message$/, () => (said.length > 140 ? said.slice(0, 139) + "…" : said));
       } catch {} // couldn't decrypt here: "New message" stays
     }
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

@@ -14,7 +14,9 @@ import { Mood } from "./status.js";
 import { previewsOn, unencrypted, encryptionReady } from "../secure.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
-import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
+import { SongCard, SongSheet, MusicBanner } from "./music.js";
+import { songOf } from "../lib/song.js";
+import { convoTitle, displayName, groupMessages, linkify, mediaURL, mediaName, bannerURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
@@ -55,8 +57,9 @@ export function ChatPage({ cid }) {
     try { localStorage.setItem("4dm:members", members ? "0" : "1"); } catch {}
   };
   const inCall = s.call?.cid === cid && expanded;
+  const banner = other && !blocked && s.extras[other]?.banner_path;
   return html`<section class=${"chat" + (group && members ? " with-members" : "") + (inCall ? " call-open" : "")} aria-label=${title}>
-    <${Tint} user=${other ? s.users[other] : { id: cid }}/>
+    ${banner ? html`<div class="chat-banner" aria-hidden="true"><img src=${bannerURL(banner)} alt=""/></div>` : html`<${Tint} user=${other ? s.users[other] : { id: cid }}/>`}
     <header class="page-head chat-head">
       <button class="icon-btn phone-only" onClick=${() => go(topic ? "#/t/" + topic.id : "#/")} aria-label=${topic ? `Back to ${topic.name}` : "Back to chats"}><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
@@ -76,6 +79,7 @@ export function ChatPage({ cid }) {
     <div class="chat-body">
       <div class="chat-col">
         <${CallBanner} c=${c}/>
+        <${MusicBanner} c=${c}/>
         <${MessageList} c=${c} title=${title} onReply=${setReply} editing=${editing} setEditing=${setEditing}/>
         ${blocked ? html`<div class="composer-blocked">You blocked ${displayName(s.users[other])}. <button class="link" onClick=${() => run(() => friends.unblock(other))}>Unblock</button> to message them.</div>`
           : closed ? html`<div class="composer-blocked">You can't message ${displayName(s.users[other])} right now.${s.rel[other]?.state !== "friend" ? " They only take messages from friends." : ""}</div>`
@@ -296,14 +300,14 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
   };
 
   const group = c.kind !== "dm";
-  const text = m.body && !editing && !m.locked;
+  const text = m.body && !editing && !m.locked, song = !m.media_kind && !m.locked && songOf(m.body);
   return html`<article class=${"msg " + (mine ? "mine" : "theirs") + (head ? " head" : "") + (tail ? " tail" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "")
       + (editing ? " editing" : "") + (sel ? " sel" : "") + (sealed ? " sealed" : "") + (group ? " in-group" : "")} id=${"m-" + m.id}
       aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,audio,textarea,input")) setSel(!sel); }}>
     ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
       <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
-      <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${parent.body || mediaName(parent.media_kind)}</span>`
+      <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${songOf(parent.body)?.title || parent.body || mediaName(parent.media_kind)}</span>`
         : html`<span class="muted">Original message isn't loaded</span>`}</button>`}
     <div class="msg-row">
       ${!mine && group && html`<div class="gutter">${tail && html`<${Avatar} user=${author} size=${28} onClick=${() => openProfile(m.author_id)} decorative/>`}</div>`}
@@ -312,9 +316,10 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
         ${editing ? html`<${EditBox} m=${m} c=${c} done=${() => setEditing(null)}/>`
           : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens DMs."}>
             <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
+          : song ? html`<${SongCard} m=${m} song=${song}/>`
           : text && html`<p class="bubble body" title=${time}>${linkify(m.body).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4leaf DMs doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
-        ${!m.media_kind && !m.pending && text && html`<${LinkPreview} body=${m.body}/>`}
+        ${!m.media_kind && !m.pending && text && !song && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
         ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
           <button class="link" onClick=${() => retrySend(c.id, m.id)}>Retry</button> or <button class="link" onClick=${() => discard(c.id, m.id)}>delete</button></p>`}
@@ -330,7 +335,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
         ${QUICK.slice(0, 3).map((e) => html`<button onClick=${() => react(e)} aria-label=${`React with ${e}`} title=${`React ${e}`}>${e}</button>`)}
         <button onClick=${() => setPalette(!palette)} aria-label="Add reaction" title="Add reaction"><${Icon} name="smile" size=${18}/></button>
         <button onClick=${() => { onReply(m); document.getElementById("composer")?.focus(); }} aria-label="Reply" title="Reply"><${Icon} name="reply" size=${18}/></button>
-        ${mine && m.body && html`<button onClick=${() => setEditing(m.id)} aria-label="Edit" title="Edit"><${Icon} name="edit" size=${18}/></button>`}
+        ${mine && m.body && !song && html`<button onClick=${() => setEditing(m.id)} aria-label="Edit" title="Edit"><${Icon} name="edit" size=${18}/></button>`}
         ${m.body && html`<button onClick=${() => navigator.clipboard?.writeText(m.body).then(() => toast("Copied"))} aria-label="Copy text" title="Copy text"><${Icon} name="copy" size=${18}/></button>`}
         ${mine && html`<button class="danger" onClick=${remove} aria-label="Delete" title="Delete"><${Icon} name="trash" size=${18}/></button>`}
       </div>`}
@@ -417,7 +422,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
   const s = useStore();
   const [text, setText] = useState(() => drafts[c.id] || "");
   const [files, setFiles] = useState([]); // { file, url }
-  const [drag, setDrag] = useState(false);
+  const [drag, setDrag] = useState(false), [songs, setSongs] = useState(false);
   const ta = useRef(), picker = useRef();
   const voice = useRecorder((file) => { send(c.id, { files: [file], replyTo: reply?.id || null }); setReply(null); });
   const sendVoice = useRef();
@@ -449,7 +454,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === "Escape" && reply) setReply(null);
     else if (e.key === "ArrowUp" && !text) {
-      const last = [...(s.msgs[c.id]?.list || [])].reverse().find((m) => m.author_id === s.user.id && m.body && !m.pending);
+      const last = [...(s.msgs[c.id]?.list || [])].reverse().find((m) => m.author_id === s.user.id && m.body && !m.pending && !songOf(m.body));
       if (last) { e.preventDefault(); setEditing(last.id); }
     }
   };
@@ -475,6 +480,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       <button class="icon-btn" onClick=${() => picker.current.click()} aria-label="Attach pictures or videos" title="Attach pictures or videos"><${Icon} name="attach" size=${20}/></button>
       <input ref=${picker} type="file" accept="image/gif,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden
         onChange=${(e) => { addFiles([...e.target.files]); e.target.value = ""; }}/>
+      <button class="icon-btn" onClick=${() => setSongs(true)} aria-label="Add a song" title="Add a song"><${Icon} name="music" size=${20}/></button>
       <textarea id="composer" ref=${ta} rows="1" value=${text} placeholder=${`Message ${c.kind === "dm" ? "@" + (s.users[dmOther(c)]?.username || title) : title}`}
         aria-label=${`Message ${title}`} maxLength="4000"
         onInput=${(e) => { setText(e.target.value); grow(e.target); if (e.target.value) sendTyping(c.id); }}
@@ -483,6 +489,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
       ${empty ? html`<button class="icon-btn" onClick=${voice.start} aria-label="Record a voice message" title="Record a voice message"><${Icon} name="mic" size=${20}/></button>`
         : html`<button class="send" onClick=${submit} aria-label="Send"><${Icon} name="send" size=${20}/></button>`}
     </div>`}
+    ${songs && html`<${SongSheet} c=${c} onClose=${() => setSongs(false)}/>`}
     ${drag && html`<div class="drop-hint" aria-hidden="true">Drop to attach</div>`}
   </div>`;
 }

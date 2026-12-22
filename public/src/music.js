@@ -1,0 +1,192 @@
+// Songs: playing one just for you, or together with everyone in a chat who taps Listen.
+// The sound comes from YouTube's own player in an iframe. This talks to it with messages instead of loading YouTube's
+// script, because a script on this page could read your chat keys. Nothing contacts YouTube until you press play.
+import { signal, toast } from "./ui/kit.js";
+import { S, sb, rpc, send, hooks, notify, messageBody } from "./store.js";
+import { songOf, songText, placeIn, songLive } from "./lib/song.js";
+
+export const PLAYER = "https://www.youtube-nocookie.com";
+/** What this device is playing: { cid, mid, id, title, by, together, state, t, at, length, muted, stuck }.
+ *  state: "loading" | "playing" | "paused" | "ended". t: seconds in, as of `at`. stuck: the browser wants a tap on the video first. */
+export const playing = signal(null);
+let frame = null, heard = false, hello = 0, clock = 0; // clock: the server's time minus this device's
+let seekAt = 0, seen = "", mine = false, stuckTimer = 0;
+
+const patch = (p) => playing.get() && playing.set({ ...playing.get(), ...p });
+const place = (n = playing.get()) => (n.t || 0) + (n.state === "playing" ? (Date.now() - n.at) / 1000 : 0);
+export const serverNow = () => Date.now() + clock;
+export const sharedIn = (cid) => (songLive(S.music[cid], serverNow()) ? S.music[cid] : null);
+
+// ---------- YouTube's player ----------
+const post = (m) => frame?.contentWindow?.postMessage(JSON.stringify({ ...m, id: "music", channel: "widget" }), PLAYER);
+const cmd = (func, ...args) => post({ event: "command", func, args });
+/** The dock hands over its iframe (null when it goes away). */
+export function attach(el) {
+  if (el === frame) return;
+  frame = el; heard = false; clearInterval(hello);
+  if (el) hello = setInterval(() => (heard ? clearInterval(hello) : post({ event: "listening" })), 300);
+}
+export const playerURL = (n) => `${PLAYER}/embed/${n.id}?${new URLSearchParams({ enablejsapi: 1, origin: location.origin, autoplay: 1, playsinline: 1, controls: 0, rel: 0, start: Math.floor(n.t || 0) })}`;
+function load(n) { // the next song in the same player, which keeps the browser's permission to make sound
+  if (heard) { cmd("loadVideoById", n.id, Math.max(0, n.t || 0)); watchStuck(); }
+  else if (frame) frame.src = playerURL(n);
+}
+function watchStuck() {
+  clearTimeout(stuckTimer);
+  stuckTimer = setTimeout(() => playing.get()?.state === "loading" && patch({ stuck: true }), 5000);
+}
+
+addEventListener("message", (e) => {
+  if (e.origin !== PLAYER || !frame || e.source !== frame.contentWindow) return;
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (!heard) { heard = true; cmd("addEventListener", "onError"); cmd("addEventListener", "onStateChange"); }
+  if (m.event === "onError") return failed();
+  if (m.event === "onStateChange") return onState(m.info);
+  const i = m.info;
+  if (!i || typeof i !== "object" || !playing.get()) return;
+  if (i.videoData?.video_id && i.videoData.video_id !== playing.get().id) return; // still about the song before
+  const p = {};
+  if (typeof i.currentTime === "number") { p.t = i.currentTime; p.at = Date.now(); }
+  if (i.duration > 0 && i.duration !== playing.get().length) p.length = i.duration;
+  if (typeof i.muted === "boolean") p.muted = i.muted;
+  if (Object.keys(p).length) patch(p);
+  if (p.length && playing.get().together && !S.music[playing.get().cid]?.length) quiet("dm_music_length", { mid: playing.get().mid, secs: p.length });
+  if (typeof i.playerState === "number") onState(i.playerState);
+});
+function onState(s) {
+  const n = playing.get();
+  if (!n) return;
+  const row = n.together && S.music[n.cid];
+  if (s === 1 && n.state !== "playing") {
+    clearTimeout(stuckTimer);
+    patch({ state: "playing", stuck: false, at: Date.now() });
+    if (!row) return;
+    if (mine) { mine = false; share(true, n.t || 0); } // it took a moment to load here: that's where the song starts for everyone
+    else if (!row.playing) cmd("pauseVideo");
+    else align(true);
+  } else if (s === 2 && n.state === "playing") patch({ state: "paused", t: place(n), at: Date.now() }); // only here; the others keep listening
+  else if (s === 0 && n.state !== "ended") {
+    patch({ state: "ended" });
+    if (!n.together) return;
+    setTimeout(() => {
+      if (playing.get()?.mid !== n.mid || playing.get().state !== "ended") return; // someone put on another song
+      quiet("dm_music_end", { mid: n.mid }); playing.set(null);
+    }, 2500);
+  }
+}
+function failed() {
+  toast("YouTube doesn't let this one play here. Try another version of it.", "error");
+  stop();
+}
+
+// ---------- Listening together ----------
+async function ask(name, args) {
+  const sent = Date.now(), r = await rpc(name, args);
+  if (r?.now) clock = Date.parse(r.now) - (sent + Date.now()) / 2;
+  if (r?.row) { S.music[r.row.conversation_id] = r.row; notify(); }
+  return r?.row || null;
+}
+const quiet = (name, args) => rpc(name, { cid: playing.get().cid, ...args }).catch(() => {});
+/** Jump to where everyone else is, if this player has drifted. */
+function align(now) {
+  const n = playing.get(), row = n?.together && S.music[n.cid];
+  if (!row?.playing || n.state !== "playing" || (!now && Date.now() - seekAt < 8000)) return;
+  const to = placeIn(row, serverNow());
+  if (Math.abs(place(n) - to) > 1.5) { seekAt = Date.now(); patch({ t: to, at: Date.now() }); cmd("seekTo", to, true); }
+}
+setInterval(align, 3000);
+function share(play, pos) {
+  const { cid, mid } = playing.get(), before = S.music[cid];
+  // Take it as done right away, or this player would obey the old state in the moment before the server answers.
+  if (before) S.music[cid] = { ...before, playing: play, position: pos, at: new Date(serverNow()).toISOString() };
+  notify();
+  return ask("dm_music_set", { cid, mid, play, pos }).then((row) => row && (seen = row.at), (e) => { S.music[cid] = before; toast(e.message, "error"); });
+}
+
+/** The shared song in a chat changed (live update, or after reconnecting). */
+async function follow(cid) {
+  const n = playing.get(), row = S.music[cid];
+  if (!n?.together || n.cid !== cid) return;
+  if (!row?.active || !row.listeners.includes(S.user.id)) { if (n.state !== "ended") playing.set(null); return; }
+  if (row.at === seen && row.message_id === n.mid) return;
+  seen = row.at;
+  if (row.message_id !== n.mid) {
+    const song = await songAt(cid, row.message_id);
+    if (S.music[cid] !== row || playing.get()?.cid !== cid) return;
+    if (!song) return stop();
+    mine = false;
+    playing.set({ ...n, ...song, mid: row.message_id, state: "loading", length: null, stuck: false, t: placeIn(row, serverNow()), at: Date.now() });
+    return load(playing.get());
+  }
+  const to = placeIn(row, serverNow());
+  if (Math.abs(place(n) - to) > 1.5) { patch({ t: to, at: Date.now() }); cmd("seekTo", to, true); }
+  if (row.playing && n.state !== "playing") cmd("playVideo");
+  if (!row.playing && n.state === "playing") cmd("pauseVideo");
+}
+hooks.music.add(follow);
+hooks.signOut.add(() => playing.set(null));
+
+const songs = {}; // message id -> song, for shared songs further back than the loaded messages
+export async function songAt(cid, mid) {
+  const here = S.msgs[cid]?.list.find((m) => m.id === mid);
+  if (here) return songOf(here.body);
+  return (songs[mid] ||= await messageBody(mid).then(songOf, () => null));
+}
+
+function start(n) {
+  const old = playing.get();
+  if (old?.together && (old.cid !== n.cid || !n.together)) quiet("dm_music_leave", {});
+  playing.set({ state: "loading", t: 0, at: Date.now(), length: null, muted: false, stuck: false, ...n });
+  if (old) load(playing.get()); // the dock is already there; otherwise it opens with this song
+  watchStuck();
+}
+/** Just for you. */
+export const playHere = (cid, mid, song) => start({ ...song, cid, mid, together: false });
+/** For everyone in the chat who's listening. */
+export async function playTogether(cid, mid, song) {
+  const row = await ask("dm_music_play", { cid, mid });
+  if (!row) return;
+  seen = row.at; mine = true;
+  start({ ...song, cid, mid, together: true });
+}
+export async function listen(cid) {
+  const row = await ask("dm_music_join", { cid });
+  const song = row && await songAt(cid, row.message_id);
+  if (!song) throw new Error(row ? "This device can't open that song's message yet." : "That song has finished.");
+  seen = row.at; mine = false;
+  start({ ...song, cid, mid: row.message_id, together: true, t: placeIn(row, serverNow()) });
+}
+export function stop() {
+  if (playing.get()?.together) quiet("dm_music_leave", {});
+  clearTimeout(stuckTimer);
+  playing.set(null);
+}
+/** Play or pause: for everyone when listening together, except that a player paused only here just catches up. */
+export function toggle() {
+  const n = playing.get(), row = n?.together && S.music[n.cid];
+  if (!n) return;
+  if (!row) return n.state === "playing" ? cmd("pauseVideo") : (n.state === "ended" && cmd("seekTo", 0, true), cmd("playVideo"));
+  if (row.playing && n.state !== "playing") { cmd("playVideo"); return align(true); }
+  const t = place(n);
+  share(!row.playing, row.playing ? t : row.position);
+  cmd(row.playing ? "pauseVideo" : "playVideo");
+}
+export function seek(to) {
+  const n = playing.get(), row = n?.together && S.music[n.cid];
+  patch({ t: to, at: Date.now() }); cmd("seekTo", to, true);
+  if (row) share(row.playing, to);
+}
+/** Only on this device. */
+export function mute() { const m = !playing.get().muted; cmd(m ? "mute" : "unMute"); patch({ muted: m }); }
+
+// ---------- Finding and sending ----------
+export async function findSongs(q) {
+  const { data, error } = await sb.functions.invoke("dm-music", { body: { q } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || "Couldn't search. Check your connection and try again.");
+  return data;
+}
+/** Send a song to a chat, and play it for everyone there if `together`. */
+export async function sendSong(cid, song, together) {
+  const [m] = await send(cid, { text: songText(song) });
+  if (together && !m.pending) await playTogether(cid, m.id, songOf(m.body));
+}

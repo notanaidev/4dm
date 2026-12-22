@@ -22,6 +22,7 @@ import { clearNotes, updateReady } from "../push.js";
 import { OLD_ADDRESS, HOME } from "../leaf.js";
 import { deviceReady, fill } from "../secure.js";
 import { drawNav } from "../nav.js";
+import { MusicDock } from "./music.js";
 
 export function App() {
   const s = useStore();
@@ -54,7 +55,7 @@ export function App() {
   else if (s.status === "signedOut") screen = html`<${AuthScreen}/>`;
   else if (s.status === "needsProfile") screen = html`<${SetupScreen}/>`;
   // The app lock covers the app instead of replacing it, so a call keeps going underneath.
-  else screen = html`<div id="app-body" class="app-body"><${Layout} route=${route}/></div><${LockScreen}/>`;
+  else screen = html`<div id="app-body" class="app-body"><${Layout} route=${route}/><${MusicDock}/></div><${LockScreen}/>`;
 
   return html`${screen}<${ResetPassword}/><${ConfirmHost}/><${Toasts}/>`;
 }

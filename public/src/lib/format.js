@@ -1,5 +1,6 @@
 // Pure helpers for showing people, chats and messages. No browser APIs, so they're unit tested.
 import { DAY } from "./time.js";
+import { songOf } from "./song.js";
 
 export const CLOUD = "https://res.cloudinary.com/vfengiep";
 
@@ -27,7 +28,8 @@ export function lastLine(c, users, me) {
   if (!c.last_kind) return c.kind === "group" ? `${(c.members || []).length} members` : "Say hi";
   const who = c.last_author === me ? "You" : displayName(users[c.last_author]);
   if (c.last_kind === "system") return `${who} ${c.last_body}`;
-  const what = c.last_body || (c.last_ct ? "Encrypted message" : `sent a ${mediaName(c.last_media).toLowerCase()}`);
+  const song = songOf(c.last_body);
+  const what = (song ? `🎵 ${song.title}` : c.last_body) || (c.last_ct ? "Encrypted message" : `sent a ${mediaName(c.last_media).toLowerCase()}`);
   return c.kind === "group" || c.last_author === me ? `${who}: ${what}` : what;
 }
 

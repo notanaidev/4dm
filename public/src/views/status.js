@@ -46,7 +46,7 @@ function StatusPicker() {
     e.target.value = "";
     if (g) setEmoji(g); else toast("Pick an emoji from your emoji keyboard.");
   };
-  return html`<${Sheet} title="How are you feeling?" onClose=${close} small>
+  return html`<${Sheet} title="How are you feeling?" onClose=${close}>
     <form class="status-form" onSubmit=${save}>
       <fieldset class="feel-pick"><legend class="sr-only">Pick a feeling</legend>
         ${FEELINGS.map(([e, l]) => html`<label class=${emoji === e && label === l ? "on" : ""}>

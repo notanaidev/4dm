@@ -29,7 +29,7 @@ export function TourHost() {
   const step = STEPS[i];
   const close = () => { try { localStorage.setItem(KEY, "1"); } catch {} tourSig.set(false); setI(0); };
   const push = () => enablePush().then(() => toast("Notifications on"), (x) => toast(x.message, "error"));
-  return html`<${Sheet} title=${`Tour, step ${i + 1} of ${STEPS.length}`} onClose=${close} small>
+  return html`<${Sheet} title=${`Tour, step ${i + 1} of ${STEPS.length}`} onClose=${close} quiet>
     <div class="tour">
       <div class="tour-icon" aria-hidden="true"><${Icon} name=${step.icon} size=${34} fill/></div>
       <h3>${step.title}</h3>

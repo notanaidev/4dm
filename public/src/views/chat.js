@@ -385,7 +385,7 @@ function Attachment({ m }) {
   return html`<button class="attach" style=${style} onClick=${() => !m.pending && setOpen(true)} aria-label="Open picture">
       <img src=${src} alt=${m.body ? `Picture: ${m.body.slice(0, 80)}` : "Picture"} loading="lazy" onError=${() => !m.localURL && setFailed(true)}/>
     </button>
-    ${open && html`<${Sheet} title="Picture" onClose=${() => setOpen(false)} wide>
+    ${open && html`<${Sheet} title="Picture" onClose=${() => setOpen(false)} wide quiet>
       <img class="lightbox" src=${mediaURL(m.media_path, "image")} alt=${m.body ? `Picture: ${m.body.slice(0, 80)}` : "Picture"}/>
       <p class="center"><a class="link" href=${mediaURL(m.media_path, "image")} target="_blank" rel="noopener noreferrer">Open original</a></p>
     <//>`}`;

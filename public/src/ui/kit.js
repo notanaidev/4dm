@@ -71,10 +71,11 @@ export function useFocusTrap(onClose, active = true) {
   }, [active]);
   return ref;
 }
-export function Sheet({ title, onClose, children, small, wide, footer }) {
+/** A full screen, or with `small` a popup, for a quick question or a single field. `quiet`: a small title, for screens with their own. */
+export function Sheet({ title, onClose, children, small, wide, quiet, footer }) {
   const ref = useFocusTrap(onClose);
-  return html`<div class="scrim" onClick=${(e) => e.target === e.currentTarget && onClose?.()}>
-    <div ref=${ref} class=${"sheet" + (small ? " small" : "") + (wide ? " wide" : "")} role="dialog" aria-modal="true" aria-label=${title} tabindex="-1">
+  return html`<div class=${"scrim" + (small ? "" : " full")} onClick=${(e) => e.target === e.currentTarget && onClose?.()}>
+    <div ref=${ref} class=${"sheet" + (small ? " small" : " full") + (wide ? " wide" : "") + (quiet ? " quiet" : "")} role="dialog" aria-modal="true" aria-label=${title} tabindex="-1">
       <header class="sheet-head">
         <h2>${title}</h2>
         ${onClose && html`<button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} name="x"/></button>`}

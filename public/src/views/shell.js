@@ -10,7 +10,7 @@ import { FriendsPage } from "./friends.js";
 import { ChatPage } from "./chat.js";
 import { SettingsPage } from "./settings.js";
 import { SafetyPage } from "./safety.js";
-import { ProfileHost, PickerHost, SwitcherHost } from "./people.js";
+import { ProfilePage, PickerHost, SwitcherHost } from "./people.js";
 import { StatusHost } from "./status.js";
 import { TourHost } from "./tour.js";
 import { LockScreen } from "./lock.js";
@@ -42,7 +42,7 @@ export function App() {
     if (route.name === "c" || route.name === "t") go("#/");
   }, [leftTopic]);
 
-  useEffect(() => drawNav(OLD_ADDRESS || ["signedOut", "needsProfile", "error"].includes(s.status) ? "off" : route.name === "c" || route.name === "join" ? "chat" : "on"));
+  useEffect(() => drawNav(OLD_ADDRESS || ["signedOut", "needsProfile", "error"].includes(s.status) ? "off" : ["c", "join", "profile"].includes(route.name) ? "chat" : "on"));
 
   let screen;
   if (s.status === "loading") screen = html`<${Starting}/>`;
@@ -126,7 +126,7 @@ function Layout({ route }) {
   // Opened from a call notification: "#/c/<chat>?call=<call>"
   useEffect(() => { if (route.query.call) ringFor(route.query.call); }, [route.query.call, !!s.calls[chat]]);
   const calls = html`<${IncomingCall}/><${CallDock} here=${!!s.call && chat === s.call.cid}/>`;
-  const hosts = html`<${ProfileHost}/><${PickerHost}/><${SwitcherHost}/><${TopicHost}/><${StatusHost}/><${TourHost}/>`;
+  const hosts = html`<${PickerHost}/><${SwitcherHost}/><${TopicHost}/><${StatusHost}/><${TourHost}/>`;
   // Phones show one thing at a time; on the home screen that's the chat list.
   if (phone && (name === "home" || (name === "t" && s.topics[route.param]))) return html`<div class=${"layout view-home" + (s.call ? " has-dock" : "")}>
     <main id="main" class="main" tabindex="-1"><${NetBar}/><${Sidebar} active="home" topic=${topic}/></main>
@@ -137,6 +137,7 @@ function Layout({ route }) {
     : name === "t" ? (s.topics[route.param] ? html`<section class="page"/>`
       : html`<section class="page"><${Empty} icon="chat" title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
     : name === "u" ? html`<section class="page"/>`
+    : name === "profile" && route.param ? html`<${ProfilePage} key=${route.param} id=${route.param}/>`
     : name === "settings" ? html`<${SettingsPage}/>`
     : name === "safety" ? html`<${SafetyPage}/>`
     : html`<${FriendsPage} tab=${name === "friends" ? route.param || "all" : "all"}/>`;

@@ -3,8 +3,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
   S, useStore, topics, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
-  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf,
-} from "../store.js";
+  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf, leafVideo } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, Tint, Empty, Menu, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -16,6 +15,8 @@ import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
 import { SongCard, MusicBanner } from "./music.js";
 import { songOf } from "../lib/song.js";
+import { videoOf } from "../lib/video.js";
+import { LEAF } from "../leaf.js";
 import { convoTitle, displayName, groupMessages, linkify, richText, namesIn, mentions, atWord, suggest, mediaURL, mediaName, bannerURL, fitBox, typingText, stamp, CLOUD } from "../lib/format.js";
 import { clock, dayLabel } from "../lib/time.js";
 
@@ -290,7 +291,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
   };
 
   const group = c.kind !== "dm";
-  const text = m.body && !editing && !m.locked, song = !m.media_kind && !m.locked && songOf(m.body);
+  const text = m.body && !editing && !m.locked, song = !m.media_kind && !m.locked && songOf(m.body), video = !m.media_kind && !m.locked && videoOf(m.body);
   const ping = !mine && text && mentions(m.body, c, s.users, s.user.id);
   return html`<article class=${"msg " + (mine ? "mine" : "theirs") + (ping ? " ping" : "") + (head ? " head" : "") + (tail ? " tail" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "")
       + (editing ? " editing" : "") + (sel ? " sel" : "") + (sealed ? " sealed" : "") + (group ? " in-group" : "")} id=${"m-" + m.id}
@@ -298,7 +299,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
     ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
       <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${clock(Date.parse(m.created_at))}</time></p>`}
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
-      <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${songOf(parent.body)?.title || parent.body || mediaName(parent.media_kind)}</span>`
+      <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${songOf(parent.body)?.title || (videoOf(parent.body) && "Shared a video") || parent.body || mediaName(parent.media_kind)}</span>`
         : html`<span class="muted">Original message isn't loaded</span>`}</button>`}
     <div class="msg-row">
       ${!mine && group && html`<div class="gutter">${tail && html`<${Avatar} user=${author} size=${28} onClick=${() => openProfile(m.author_id)} decorative/>`}</div>`}
@@ -308,11 +309,12 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
           : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens DMs."}>
             <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
           : song ? html`<${SongCard} m=${m} song=${song}/>`
+          : video ? html`<${VideoCard} id=${video}/>`
           : text && html`<p class="bubble body" title=${time}>${richText(m.body, namesIn(c, s.users)).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>`
             : p.at === "everyone" ? html`<span class="at">${p.text}</span>`
             : p.at ? html`<a class=${"at" + (p.at === s.user.id ? " you" : "")} href=${"#/profile/" + p.at} title=${displayName(s.users[p.at])}>${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
         ${unencrypted(m) && html`<p class="not-enc" role="note"><${Icon} name="alert" size=${14}/>Not encrypted. 4leaf DMs doesn't send messages like this, so it may not be from ${displayName(author)}.</p>`}
-        ${!m.media_kind && !m.pending && text && !song && html`<${LinkPreview} body=${m.body}/>`}
+        ${!m.media_kind && !m.pending && text && !song && !video && html`<${LinkPreview} body=${m.body}/>`}
         ${m.pending === "sending" && m.media_kind && html`<div class="upload-bar" role="progressbar" aria-label="Uploading" aria-valuenow=${Math.round((m.progress || 0) * 100)}><i style=${`width:${Math.round((m.progress || 0) * 100)}%`}/></div>`}
         ${m.pending === "failed" && html`<p class="send-failed" role="alert"><${Icon} name="alert" size=${16}/>Couldn't send${m.error ? `: ${m.error}` : "."}
           <button class="link" onClick=${() => retrySend(c.id, m.id)}>Retry</button> or <button class="link" onClick=${() => discard(c.id, m.id)}>delete</button></p>`}
@@ -328,12 +330,26 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
         ${QUICK.slice(0, 3).map((e) => html`<button onClick=${() => react(e)} aria-label=${`React with ${e}`} title=${`React ${e}`}>${e}</button>`)}
         <button onClick=${() => setPalette(!palette)} aria-label="Add reaction" title="Add reaction"><${Icon} name="smile" size=${18}/></button>
         <button onClick=${() => { onReply(m); document.getElementById("composer")?.focus(); }} aria-label="Reply" title="Reply"><${Icon} name="reply" size=${18}/></button>
-        ${mine && m.body && !song && html`<button onClick=${() => setEditing(m.id)} aria-label="Edit" title="Edit"><${Icon} name="edit" size=${18}/></button>`}
+        ${mine && m.body && !song && !video && html`<button onClick=${() => setEditing(m.id)} aria-label="Edit" title="Edit"><${Icon} name="edit" size=${18}/></button>`}
         ${m.body && html`<button onClick=${() => navigator.clipboard?.writeText(m.body).then(() => toast("Copied"))} aria-label="Copy text" title="Copy text"><${Icon} name="copy" size=${18}/></button>`}
         ${mine && html`<button class="danger" onClick=${remove} aria-label="Delete" title="Delete"><${Icon} name="trash" size=${18}/></button>`}
       </div>`}
     </div>
   </article>`;
+}
+
+/** A video shared from 4leaf: its picture, whose it is and its caption. Tapping plays it on 4leaf. */
+function VideoCard({ id }) {
+  const s = useStore();
+  const [v, setV] = useState();
+  useEffect(() => { let here = true; leafVideo(id).then((x) => here && setV(x), () => here && setV(null)); return () => { here = false; }; }, [id]);
+  if (v === null) return html`<p class="bubble body locked">This video isn't available</p>`;
+  // In a call it opens beside DMs, because leaving the page would hang up.
+  return html`<a class="vid" href=${LEAF + "/#/watch/" + id} target=${s.call ? "_blank" : undefined} aria-label=${v ? `Play ${displayName(s.users[v.user_id])}'s video${v.title ? ": " + v.title : ""}` : "Play the video"}>
+    ${v && html`<img src=${`${CLOUD}/video/upload/so_0,w_480,c_limit,q_auto,f_auto/${v.storage_path.replace(/\.[^.]+$/, ".jpg")}`} alt="" loading="lazy"/>`}
+    <span class="vid-play"><${Icon} name="play" size=${22} fill/></span>
+    ${v && html`<span class="vid-text"><b>${displayName(s.users[v.user_id])}</b>${v.title && html`<span>${v.title}</span>`}</span>`}
+  </a>`;
 }
 
 /** A card for the first link in a message: title, site, description and picture. */
@@ -463,7 +479,7 @@ function Composer({ c, title, reply, setReply, setEditing }) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === "Escape" && reply) setReply(null);
     else if (e.key === "ArrowUp" && !text) {
-      const last = [...(s.msgs[c.id]?.list || [])].reverse().find((m) => m.author_id === s.user.id && m.body && !m.pending && !songOf(m.body));
+      const last = [...(s.msgs[c.id]?.list || [])].reverse().find((m) => m.author_id === s.user.id && m.body && !m.pending && !songOf(m.body) && !videoOf(m.body));
       if (last) { e.preventDefault(); setEditing(last.id); }
     }
   };

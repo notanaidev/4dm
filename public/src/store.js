@@ -659,6 +659,14 @@ export function sendTyping(cid) {
 }
 export const typingIn = (cid) => Object.entries(S.typing[cid] || {}).filter(([, t]) => t > Date.now()).map(([id]) => id);
 
+/** A 4leaf video for its card in a chat: { user_id, title, storage_path }, or null once it's gone. */
+const videos = {};
+export const leafVideo = (id) => (videos[id] ||= sb.from("videos").select("user_id,title,storage_path").eq("id", id).maybeSingle().then(async ({ data, error }) => {
+  if (error) { delete videos[id]; throw error; }
+  if (data) await needUsers([data.user_id]);
+  return data;
+}));
+
 // ---------- Live updates ----------
 function subscribe() {
   let wasDown = false;

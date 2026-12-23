@@ -2,6 +2,8 @@
 // sharing 4leaf's sign-in. 4leaf puts the page you came from in sessionStorage ("4dm:back") for the way back.
 // The old address, 4dm.pages.dev, hands this device's chat keys over to your devices there, then sends you on.
 
+import { videoOf, videoLink } from "./lib/video.js";
+
 export const LEAF = "https://4leaf.pages.dev";
 export const HOME = LEAF + "/dm/"; // where 4leaf DMs lives now
 export const OLD_ADDRESS = location.hostname === "4dm.pages.dev";
@@ -14,6 +16,15 @@ export function leafURL() {
     if (r) return LEAF + "/" + r;
   } catch {}
   return LEAF + "/";
+}
+
+/** A 4leaf video you just shared with `to`: { video, note }, once. 4leaf's Share leaves it here, because only DMs can encrypt it. */
+export function takeShare(to) {
+  try {
+    const x = JSON.parse(sessionStorage.getItem("4dm:share"));
+    sessionStorage.removeItem("4dm:share");
+    return x?.to === to && videoOf(videoLink(x.video)) ? x : null;
+  } catch { return null; }
 }
 
 // Only plain 4leaf hash routes like "#/u/<id>" or "#/inbox" are kept for the way back.

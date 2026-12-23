@@ -1,6 +1,6 @@
 // App frame: picks the screen for the account's state, then lays out the chat list beside the page.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
-import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S, chats } from "../store.js";
+import { useStore, boot, retry, auth, removedFrom, removedFromTopic, S, chats, send, loadMessages } from "../store.js";
 import { useRoute, go, parse } from "../router.js";
 import { Toasts, ConfirmHost, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -20,7 +20,8 @@ import { convoTitle } from "../lib/format.js";
 import { IncomingCall, CallDock } from "./call.js";
 import { ringFor } from "../call.js";
 import { clearNotes, updateReady } from "../push.js";
-import { OLD_ADDRESS, HOME } from "../leaf.js";
+import { OLD_ADDRESS, HOME, takeShare } from "../leaf.js";
+import { videoLink } from "../lib/video.js";
 import { deviceReady, fill } from "../secure.js";
 import { drawNav } from "../nav.js";
 import { MusicDock, SongHost } from "./music.js";
@@ -122,7 +123,15 @@ function Layout({ route }) {
   // "#/u/<id>": the DM with that person (4leaf's DM buttons open this).
   useEffect(() => {
     if (name !== "u" || !route.param) return;
-    chats.openDM(route.param).then((cid) => { if (!cid) throw new Error("Couldn't open that chat."); location.replace("#/c/" + cid); })
+    const share = takeShare(route.param); // or a video sent from 4leaf's Share
+    chats.openDM(route.param).then(async (cid) => {
+      if (!cid) throw new Error("Couldn't open that chat.");
+      location.replace("#/c/" + cid);
+      if (!share) return;
+      await loadMessages(cid);
+      await send(cid, { text: videoLink(share.video) });
+      if (share.note) await send(cid, { text: share.note });
+    })
       .catch((e) => { location.replace("#/"); toast(e.message, "error"); });
   }, [name, route.param]);
   // Opened from a call notification: "#/c/<chat>?call=<call>"

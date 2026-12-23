@@ -1069,3 +1069,11 @@ b > .mood { margin-left: 5px; font-size: 13px; font-weight: 500; color: var(--mu
 @media (prefers-reduced-motion:reduce){.role.top::after{display:none}.role.look-holo,.role-ring.look-holo{animation:none}}
 .role-list { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
 .hero .role-ring { flex: none; width: max-content; }
+
+/* A video shared from 4leaf */
+.vid { position: relative; display: block; width: 200px; max-width: 100%; aspect-ratio: 9 / 14; border-radius: 14px; overflow: hidden; background: var(--ink-3); color: #fff; text-decoration: none; text-align: left; }
+.vid img { width: 100%; height: 100%; object-fit: cover; }
+.vid::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 50%, rgba(0, 0, 0, .8)); }
+.vid-play { position: absolute; z-index: 1; top: calc(50% - 24px); left: calc(50% - 24px); width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }
+.vid-text { position: absolute; z-index: 1; inset: auto 12px 11px; display: grid; font-size: 13px; line-height: 1.35; }
+.vid-text span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import {
   S, useStore, topics, openChat, closeChat, loadMessages, send, retrySend, discard, editMessage, deleteMessage,
-  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf, leafVideo } from "../store.js";
+  toggleReaction, reactionsFor, sendTyping, typingIn, dmOther, chats, friends, isOnline, seenLast, previewFor, canPost, statusOf, leafVideo, manages, roleOf } from "../store.js";
 import { go } from "../router.js";
 import { Avatar, Tint, Empty, Menu, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -12,8 +12,8 @@ import { openProfile, openPicker, openForward } from "./people.js";
 import { Mood } from "./status.js";
 import { previewsOn, unencrypted, encryptionReady } from "../secure.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
-import { openTopic } from "./topics.js";
-import { SongCard, MusicBanner } from "./music.js";
+import { openTopic, RoleTag, roleStyle } from "./topics.js";
+import { SongCard, MusicBanner, WatchButton } from "./music.js";
 import { songOver, playing } from "../music.js";
 import { songOf } from "../lib/song.js";
 import { videoOf } from "../lib/video.js";
@@ -113,7 +113,6 @@ function GroupMenu({ c }) {
 function ChatMenu({ c, t }) {
   const s = useStore();
   const [open, setOpen] = useState(false);
-  const owner = t.owner_id === s.user.id;
   const pick = (fn) => () => { setOpen(false); fn(); };
   const del = async () => {
     if (await confirmAction({ title: `Delete ${convoTitle(c)}?`, text: "Every message in it is deleted for everyone. This can't be undone.", confirm: "Delete chat", danger: true })) {
@@ -122,7 +121,7 @@ function ChatMenu({ c, t }) {
   };
   return html`<${Menu} open=${open} setOpen=${setOpen} label="Chat options">
     <button role="menuitem" onClick=${pick(() => openTopic({ mode: "invite", tid: t.id }))}><${Icon} name="userPlus" size=${18}/>Invite people</button>
-    ${owner && html`<button role="menuitem" onClick=${pick(() => openTopic({ mode: "rename", tid: t.id, cid: c.id }))}><${Icon} name="edit" size=${18}/>Rename chat</button>
+    ${manages(t) && html`<button role="menuitem" onClick=${pick(() => openTopic({ mode: "rename", tid: t.id, cid: c.id }))}><${Icon} name="edit" size=${18}/>Rename chat</button>
       <button role="menuitem" class="danger" onClick=${pick(del)}><${Icon} name="trash" size=${18}/>Delete chat</button>`}
     <button role="menuitem" onClick=${pick(() => openTopic({ mode: "menu", tid: t.id }))}><${Icon} name="settings" size=${18}/>Topic options</button>
   <//>`;
@@ -149,6 +148,7 @@ function Members({ c }) {
   const s = useStore();
   const topic = c.topic_id && s.topics[c.topic_id];
   const ownerId = topic ? topic.owner_id : c.owner_id, owner = ownerId === s.user.id;
+  const canKick = (u) => u.id !== s.user.id && (owner || (topic && manages(topic) && !manages(topic, u.id)));
   const kick = async (u) => {
     if (await confirmAction({ title: `Remove ${displayName(u)}?`, confirm: "Remove", danger: true,
       text: topic ? `They'll leave ${topic.name} and all its chats.` : "They'll leave this group chat." })) {
@@ -160,9 +160,10 @@ function Members({ c }) {
     <ul class="people members">${list.map((u) => html`<li class="person" key=${u.id}>
       <button class="person-main" onClick=${() => openProfile(u.id)} title="View profile">
         <${Avatar} user=${u} size=${32} online=${isOnline(u.id)}/><span><b>${displayName(u)}${u.id === s.user.id ? " (you)" : ""} <${Mood} id=${u.id}/></b><small>${isOnline(u.id) ? "Online" : "@" + u.username}</small></span>
+        ${topic && html`<${RoleTag} role=${roleOf(topic.id, u.id)}/>`}
         ${u.id === ownerId && html`<span class="crown" title=${topic ? "Topic owner" : "Group owner"}><${Icon} name="crown" size=${16} label=${topic ? "Topic owner" : "Group owner"}/></span>`}
       </button>
-      ${owner && u.id !== s.user.id && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the ${topic ? "topic" : "group"}`} title=${topic ? "Remove from topic" : "Remove from group"}
+      ${canKick(u) && html`<button class="round danger" aria-label=${`Remove ${displayName(u)} from the ${topic ? "topic" : "group"}`} title=${topic ? "Remove from topic" : "Remove from group"}
         onClick=${() => kick(u)}><${Icon} name="userMinus" size=${16}/></button>`}
     </li>`)}</ul>
     <button class="btn btn-ghost btn-block" onClick=${() => (topic ? openTopic({ mode: "invite", tid: topic.id }) : openPicker({ mode: "add", cid: c.id }))}><${Icon} name="userPlus" size=${18}/>${topic ? "Invite people" : "Add friends"}</button>`;
@@ -300,13 +301,13 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
     if (await confirmAction({ title: "Delete message?", text: "It's removed for everyone in this chat.", confirm: "Delete", danger: true })) run(() => deleteMessage(c.id, m.id));
   };
 
-  const group = c.kind !== "dm";
+  const group = c.kind !== "dm", role = c.topic_id && roleOf(c.topic_id, m.author_id);
   const text = m.body && !editing && !m.locked, song = !m.media_kind && !m.locked && songOf(m.body), video = !m.media_kind && !m.locked && videoOf(m.body);
   const ping = !mine && text && mentions(m.body, c, s.users, s.user.id);
   return html`<article class=${"msg " + (mine ? "mine" : "theirs") + (ping ? " ping" : "") + (head ? " head" : "") + (tail ? " tail" : "") + (m.fresh ? " fresh" : "") + (m.pending ? " pending " + m.pending : "")
       + (editing ? " editing" : "") + (sel ? " sel" : "") + (sealed ? " sealed" : "") + (group ? " in-group" : "")} id=${"m-" + m.id}
       aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,audio,textarea,input")) setSel(!sel); }}>
-    ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
+    ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" style=${roleStyle(role)} title=${role?.name} onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
       <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${clock(Date.parse(m.created_at))}</time></p>`}
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
       <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${songOf(parent.body)?.title || (videoOf(parent.body) && "Shared a video") || parent.body || mediaName(parent.media_kind)}</span>`
@@ -319,7 +320,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
           : m.locked ? html`<p class="bubble body locked" title=${m.locked === "broken" ? "It may have been changed on the way." : "Its key arrives when a device that has it opens DMs."}>
             <${Icon} name="lock" size=${14}/>${m.locked === "broken" ? "Couldn't be decrypted" : "Waiting for its key"}</p>`
           : song ? html`<${SongCard} m=${m} song=${song}/>`
-          : video ? html`<${VideoCard} id=${video}/>`
+          : video ? html`<${VideoCard} id=${video} cid=${m.conversation_id}/>`
           : text && html`<p class="bubble body" title=${time}>${richText(m.body, namesIn(c, s.users)).map((p) => p.href ? html`<a href=${p.href} target="_blank" rel="noopener noreferrer nofollow">${p.text}</a>`
             : p.at === "everyone" ? html`<span class="at">${p.text}</span>`
             : p.at ? html`<a class=${"at" + (p.at === s.user.id ? " you" : "")} href=${"#/profile/" + p.at} title=${displayName(s.users[p.at])}>${p.text}</a>` : p.text)}${m.edited_at && html`<span class="edited" title=${stamp(m.edited_at)}> (edited)</span>`}${sealed && html`<span class="stamp" aria-hidden="true"><${Icon} name="seal" size=${22}/></span>`}</p>`}
@@ -350,17 +351,17 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
 }
 
 /** A video shared from 4leaf: its picture, whose it is and its caption. Tapping plays it on 4leaf. */
-function VideoCard({ id }) {
+function VideoCard({ id, cid }) {
   const s = useStore();
   const [v, setV] = useState();
   useEffect(() => { let here = true; leafVideo(id).then((x) => here && setV(x), () => here && setV(null)); return () => { here = false; }; }, [id]);
   if (v === null) return html`<p class="bubble body locked">This video isn't available</p>`;
   // In a call it opens beside DMs, because leaving the page would hang up.
-  return html`<a class="vid" href=${LEAF + "/#/watch/" + id} target=${s.call ? "_blank" : undefined} aria-label=${v ? `Play ${displayName(s.users[v.user_id])}'s video${v.title ? ": " + v.title : ""}` : "Play the video"}>
+  return html`<div class="vid-box"><a class="vid" href=${LEAF + "/#/watch/" + id} target=${s.call ? "_blank" : undefined} aria-label=${v ? `Play ${displayName(s.users[v.user_id])}'s video${v.title ? ": " + v.title : ""}` : "Play the video"}>
     ${v && html`<img src=${`${CLOUD}/video/upload/so_0,w_480,c_limit,q_auto,f_auto/${v.storage_path.replace(/\.[^.]+$/, ".jpg")}`} alt="" loading="lazy"/>`}
     <span class="vid-play"><${Icon} name="play" size=${22} fill/></span>
     ${v && html`<span class="vid-text"><b>${displayName(s.users[v.user_id])}</b>${v.title && html`<span>${v.title}</span>`}</span>`}
-  </a>`;
+  </a><${WatchButton} id=${id} v=${v} cid=${cid}/></div>`;
 }
 
 /** A card for the first link in a message: title, site, description and picture. */

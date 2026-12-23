@@ -1,13 +1,13 @@
 // Topics: Discord-style spaces with several chats. The row of topics, the topic's chat list, and its dialogs
 // (make a topic, invite people, edit, new chat) and the page an invite link opens.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, inviteLink, pingedIn } from "../store.js";
+import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, inviteLink, pingedIn, topicRoles, roleOf, manages } from "../store.js";
 import { go } from "../router.js";
-import { Sheet, Avatar, Empty, signal, toast, confirmAction } from "../ui/kit.js";
+import { Sheet, Avatar, Empty, Toggle, signal, toast, confirmAction } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { displayName } from "../lib/format.js";
 
-const dialog = signal(null); // { mode: "create" | "menu" | "invite" | "edit" | "chat" | "rename", tid?, cid? }
+const dialog = signal(null); // { mode: "create" | "menu" | "invite" | "edit" | "chat" | "rename" | "roles", tid?, cid? }
 export const openTopic = (opts) => dialog.set(opts);
 const close = () => dialog.set(null);
 const run = async (fn) => { try { return await fn(); } catch (e) { toast(e.message, "error"); } };
@@ -19,6 +19,10 @@ const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w)
 export function TopicBadge({ t, size = 44 }) {
   return html`<span class="topic-badge" style=${`--s:${size}px`} aria-hidden="true">${t?.icon || initials(t?.name || "?")}</span>`;
 }
+
+/** A role's colour on a name, lightened so dark ones can still be read. */
+export const roleStyle = (r) => (r ? `color:color-mix(in srgb, ${r.color} 65%, var(--paper))` : undefined);
+export const RoleTag = ({ role }) => role && html`<small class="role-tag" style=${roleStyle(role)}>${role.name}</small>`;
 
 // Remembers the chat you last had open in each topic, so going back to a topic returns there.
 let last = {};
@@ -90,6 +94,7 @@ export function TopicHost() {
   if (d.mode === "invite") return html`<${Invite} t=${t}/>`;
   if (d.mode === "edit") return html`<${EditTopic} t=${t}/>`;
   if (d.mode === "chat") return html`<${ChatName} t=${t}/>`;
+  if (d.mode === "roles") return t.owner_id === s.user.id ? html`<${Roles} t=${t}/>` : null;
   if (d.mode === "rename") return html`<${ChatName} t=${t} c=${s.convos[d.cid]}/>`;
   return null;
 }
@@ -190,9 +195,52 @@ function TopicMenu({ t }) {
     <div class="stack">
       <button class="btn btn-sun btn-block" onClick=${() => openTopic({ mode: "invite", tid: t.id })}><${Icon} name="userPlus" size=${18}/>Invite people</button>
       <button class="btn btn-ghost btn-block" onClick=${() => openTopic({ mode: "chat", tid: t.id })}><${Icon} name="hash" size=${18}/>New chat</button>
-      ${owner && html`<button class="btn btn-ghost btn-block" onClick=${() => openTopic({ mode: "edit", tid: t.id })}><${Icon} name="edit" size=${18}/>Edit name and icon</button>`}
+      ${owner && html`<button class="btn btn-ghost btn-block" onClick=${() => openTopic({ mode: "edit", tid: t.id })}><${Icon} name="edit" size=${18}/>Edit name and icon</button>
+        <button class="btn btn-ghost btn-block" onClick=${() => openTopic({ mode: "roles", tid: t.id })}><${Icon} name="shield" size=${18}/>Roles</button>`}
       <button class="btn btn-danger btn-block" onClick=${leave}><${Icon} name="logout" size=${18}/>Leave topic</button>
     </div>
+  <//>`;
+}
+
+const COLORS = [["#f2555a", "Red"], ["#f28b3c", "Orange"], ["#f2c94c", "Yellow"], ["#3ccf6e", "Green"], ["#35c4c4", "Teal"], ["#5b9cf6", "Blue"], ["#a07bf0", "Purple"], ["#f07ab4", "Pink"]];
+/** The owner makes roles here and gives them out. */
+function Roles({ t }) {
+  const s = useStore(), roles = topicRoles(t.id);
+  const [edit, setEdit] = useState(null), [busy, setBusy] = useState(""); // edit: the role being made or changed
+  if (edit) return html`<${RoleForm} t=${t} role=${edit} done=${() => setEdit(null)}/>`;
+  const give = async (uid, rid) => { setBusy(uid); await run(() => topics.giveRole(t.id, uid, rid || null)); setBusy(""); };
+  const people = t.members.filter((id) => id !== t.owner_id).map((id) => s.users[id]).filter(Boolean).sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  return html`<${Sheet} title=${`Roles in ${t.name}`} onClose=${close}>
+    ${roles.length ? html`<ul class="pick-list" aria-label="Roles">${roles.map((r) => html`<li key=${r.id}><button class="pick" onClick=${() => setEdit(r)}>
+        <span class="role-dot" style=${`background:${r.color}`} aria-hidden="true"/><span class="pick-main"><b>${r.name}</b><small>${r.manage ? "Can manage the topic" : "Name and colour only"}</small></span>
+        <${Icon} name="edit" size=${18} label="Edit"/></button></li>`)}</ul>`
+      : html`<p class="sheet-text">A role gives people's names a colour in this topic. It can also let them help you run it.</p>`}
+    <button class="btn btn-sun btn-block role-new" disabled=${roles.length >= 20} onClick=${() => setEdit({ name: "", color: COLORS[roles.length % COLORS.length][0], manage: false })}><${Icon} name="plus" size=${18}/>Make a role</button>
+    ${roles.length > 0 && html`<h3 class="list-head">Who has what</h3>
+      ${people.length ? html`<ul class="pick-list">${people.map((u) => html`<li key=${u.id} class="pick role-row">
+        <${Avatar} user=${u} size=${36}/><span class="pick-main"><b>${displayName(u)}</b><small>@${u.username}</small></span>
+        <select class="input" aria-label=${`${displayName(u)}'s role`} disabled=${busy === u.id} value=${roleOf(t.id, u.id)?.id || ""} onChange=${(e) => give(u.id, e.target.value)}>
+          <option value="">No role</option>${roles.map((r) => html`<option key=${r.id} value=${r.id}>${r.name}</option>`)}</select></li>`)}</ul>`
+        : html`<p class="muted">Invite people first, then you can give them roles.</p>`}`}
+  <//>`;
+}
+function RoleForm({ t, role, done }) {
+  const [name, setName] = useState(role.name), [color, setColor] = useState(role.color), [manage, setManage] = useState(role.manage), [busy, setBusy] = useState(false);
+  const go = async (fn) => { setBusy(true); const ok = await run(async () => { await fn(); return true; }); setBusy(false); if (ok) done(); };
+  const remove = async () => {
+    if (await confirmAction({ title: `Delete ${role.name}?`, text: "Everyone who has it goes back to no role.", confirm: "Delete role", danger: true })) go(() => topics.deleteRole(t.id, role.id));
+  };
+  return html`<${Sheet} title=${role.id ? "Edit role" : "Make a role"} onClose=${done}>
+    <form class="form" onSubmit=${(e) => { e.preventDefault(); go(() => topics.saveRole(t.id, { id: role.id, name, color, manage })); }}>
+      <div class="field"><label for="rname">Role name</label>
+        <input id="rname" class="input" value=${name} maxLength="24" placeholder="Helper" onInput=${(e) => setName(e.target.value)} autofocus required/></div>
+      <fieldset class="icon-pick role-colors"><legend>Colour</legend>
+        ${COLORS.map(([c, label]) => html`<label key=${c} class=${color === c ? "on" : ""}><input type="radio" name="rcolor" checked=${color === c} onChange=${() => setColor(c)}/><i style=${`background:${c}`} aria-hidden="true"/><span class="sr-only">${label}</span></label>`)}
+      </fieldset>
+      <${Toggle} id="rmanage" checked=${manage} onChange=${setManage} label="Can help run the topic" desc="They can remove people, rename and delete chats, and reset the invite link. They can't remove you or give out roles."/>
+      <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} disabled=${busy || !name.trim()}>${role.id ? "Save" : "Make role"}</button>
+      ${role.id && html`<button type="button" class="btn btn-danger btn-block" disabled=${busy} onClick=${remove}><${Icon} name="trash" size=${18}/>Delete role</button>`}
+    </form>
   <//>`;
 }
 
@@ -218,7 +266,7 @@ function Invite({ t }) {
     <div class="field"><label for="ilink">Invite link</label>
       <span class="row-input"><input id="ilink" class="input" readOnly value=${link || "Making a link…"} onFocus=${(e) => e.target.select()}/>
       <button class="btn btn-sun" onClick=${copy} disabled=${!link}><${Icon} name="copy" size=${16}/>Copy</button></span>
-      <p class="field-msg">Anyone with this link can join.${t.owner_id === s.user.id ? html` <button class="link" onClick=${reset}>Reset link</button>` : ""}</p>
+      <p class="field-msg">Anyone with this link can join.${manages(t) ? html` <button class="link" onClick=${reset}>Reset link</button>` : ""}</p>
       ${navigator.share && link && html`<button class="btn btn-ghost btn-block" onClick=${share}><${Icon} name="share" size=${16}/>Share link</button>`}
     </div>
     <h3 class="list-head">Add friends</h3>

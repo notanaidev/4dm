@@ -139,15 +139,15 @@ export function Avatar({ user, size = 40, onClick, label, decorative, online }) 
   return html`<button class="avatar-btn" onClick=${onClick} aria-label=${label}>${inner}</button>`;
 }
 
-/** Colour from the person, fading into the top of the panel: their picture, or their own colour. */
-export const Tint = ({ user }) => html`<div class="tint" aria-hidden="true"><i style=${`background-color:${tone(user?.id)}` + (user?.avatar_url ? `;background-image:url("${user.avatar_url.replace(/["\\]/g, encodeURIComponent)}")` : "")}/></div>`;
+/** Colour from the person, fading into the top of the panel: their picture, or their own colour (also for a moving picture, which is slow to blur). */
+export const Tint = ({ user }) => html`<div class="tint" aria-hidden="true"><i style=${`background-color:${tone(user?.id)}` + (user?.avatar_url && !user.avatar_url.includes("/avatar-anim-") ? `;background-image:url("${user.avatar_url.replace(/["\\]/g, encodeURIComponent)}")` : "")}/></div>`;
 
 // ---- Form controls ----
 export function Toggle({ checked, onChange, label, desc, id }) {
   return html`<div class="setting">
     <div class="setting-text"><span class="setting-label" id=${id + "-l"}>${label}</span>${desc && html`<span class="setting-desc" id=${id + "-d"}>${desc}</span>`}</div>
     <button class=${"switch" + (checked ? " on" : "")} role="switch" aria-checked=${String(!!checked)}
-      aria-labelledby=${id + "-l"} aria-describedby=${desc ? id + "-d" : undefined} onClick=${() => onChange(!checked)}><span/></button>
+      aria-labelledby=${id + "-l"} aria-describedby=${desc ? id + "-d" : undefined} type="button" onClick=${() => onChange(!checked)}><span/></button>
   </div>`;
 }
 export function Segmented({ value, options, onChange, label }) {

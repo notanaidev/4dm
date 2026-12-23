@@ -15,7 +15,7 @@ const STEPS = [
   { title: "Add a friend first", friends: true, text: "You need their username. Once they accept, you can message and call each other." },
   { title: "Only the chat can read it", safety: true, text: "Messages are locked on your device before they're sent. 4leaf's server keeps copies it can't read. For more, set a passcode in Safety." },
   { title: "Topics", text: "A topic is a space with several chats in it, like a Discord server. They're in the row above your chats. Tap New to make one, then send people the link." },
-  { title: "Calls", text: "Call from the top of any chat. During a call you can share your screen, use filters, play music and set how loud each person is." },
+  { title: "Calls", text: "Call from the top of any chat. During a call you can share your screen, use filters, play music, watch videos together and set how loud each person is." },
   { title: "Your status and banner", last: true, text: "Your status shows next to your name. Your banner shows on your profile and at the top of your chats." },
 ];
 

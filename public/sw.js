@@ -160,6 +160,7 @@ self.addEventListener("push", (e) => {
         const text = await noteText(n.enc);
         // The server wrote "New message" in its place; swap in the real text (a function, so "$&" in it stays as typed).
         const said = text?.replace(/^🎵 (.+)\nhttps:\/\/youtu\.be\/\S+$/u, (_, song) => "Song: " + song.replace(/ · (?=[^·]*$)/, " by ")) // without the link
+          .replace(/^🎬 (.+)\nhttps:[\s\S]*$/u, (_, video) => "Watching " + video.replace(/ · (?=[^·]*$)/, " by "))
           .replace(/^https:\/\/4leaf\.pages\.dev\/\?short=[\w-]{36}$/, "Shared a video");
         const short = said?.length > 140 ? said.slice(0, 139) + "…" : said;
         if (said) n.body = said === text && await mentionsMe(text).catch(() => false) ? n.body.replace(/: New message$|^New message$/, (x) => (x[0] === ":" ? " mentioned you: " : "Mentioned you: ") + short)

@@ -113,7 +113,7 @@ export function CallStage({ c }) {
     : c.kind === "dm" && !peers.length ? `Calling ${title}…` : peers.length ? "Connecting…" : "Waiting for others to join…";
   return html`<section class=${"call-stage" + (expanded ? "" : " folded")} aria-label="Call">
     <div class="call-top">
-      <button class="icon-btn phone-only" onClick=${() => callExpanded.set(!expanded)} aria-label=${expanded ? "Show the chat" : "Show the call"} aria-expanded=${String(expanded)}>
+      <button class="icon-btn" onClick=${() => callExpanded.set(!expanded)} aria-label=${expanded ? "Show the chat" : "Show the call"} aria-expanded=${String(expanded)}>
         <${Icon} name="down" size=${20}/></button>
       <span class="call-status" role="status">${status}</span>
     </div>
@@ -156,7 +156,7 @@ function FilterTray({ call }) {
 function Controls({ call, small }) {
   const sz = small ? 18 : 22, open = tray.use();
   return html`<div class=${"call-controls" + (small ? " small" : "")}>
-    ${!small && html`<button class="round" onClick=${openSongs} aria-label="Play music" title="Play music in the call"><${Icon} name="music" size=${sz}/></button>`}
+    ${!small && html`<button class="round" onClick=${openSongs} aria-label="Play music or watch videos" title="Play music or watch videos together"><${Icon} name="music" size=${sz}/></button>`}
     <button class=${"round" + (call.mic ? "" : " off")} onClick=${toggleMic} aria-pressed=${String(!call.mic)} aria-label=${call.mic ? "Mute" : "Unmute"} title=${call.mic ? "Mute" : "Unmute"}>
       <${Icon} name=${call.mic ? "mic" : "micOff"} size=${sz} fill=${!call.mic}/></button>
     ${!small && html`<button class=${"round" + (call.cam ? "" : " off")} onClick=${toggleCam} aria-pressed=${String(call.cam)} aria-label=${call.cam ? "Turn camera off" : "Turn camera on"} title=${call.cam ? "Turn camera off" : "Turn camera on"}>

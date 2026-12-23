@@ -4,7 +4,7 @@
 import { useState, useEffect } from "./vendor/preact-htm.js";
 import { signal } from "./ui/kit.js";
 import { play } from "./ui/sound.js";
-import { mentions } from "./lib/format.js";
+import { mentions, CLOUD } from "./lib/format.js";
 import { forgetChatKeys } from "./lib/e2ee.js";
 import { setupDevice, useSavedKeys, reveal, revealLast, seal, scheduleFill, onKeyCopy, onKeyVersion, onDevice, refreshChat } from "./secure.js";
 
@@ -30,7 +30,8 @@ const blank = () => ({
   blocked: {}, // ids you blocked (4leaf's block list)
   convos: {}, // id -> conversation with members[], unread and last_* fields (topic chats have topic_id)
   topics: {}, // id -> topic (name, icon, owner_id, invite_code) with members[]
-  tmembers: {}, // topic member row id -> { topic_id, user_id }, to read live removals
+  tmembers: {}, // topic member row id -> { topic_id, user_id, role_id }, to read live removals and roles
+  troles: {}, // role id -> { topic_id, name, color, manage }
   members: {}, // member row id -> { conversation_id, user_id }, to read live removals
   msgs: {}, // conversation id -> { list, more, loading, error }
   reactions: {}, // "message|user|emoji" -> reaction row
@@ -167,7 +168,7 @@ async function load(user) {
 // Names, pictures, chats and unread counts, so 4dm can show your chats before the server answers. Message previews
 // are kept encrypted, the way the server sends them: they're opened with this device's own keys (see useSavedKeys).
 const SNAP = "4dm:snapshot";
-const SNAPPED = ["me", "settings", "users", "rel", "blocked", "convos", "topics", "tmembers", "members", "reads", "statuses", "extras"];
+const SNAPPED = ["me", "settings", "users", "rel", "blocked", "convos", "topics", "tmembers", "troles", "members", "reads", "statuses", "extras"];
 function saveSnapshot() {
   if (S.status !== "ready" || !S.user) return;
   const convos = Object.fromEntries(Object.entries(S.convos).map(([id, c]) => {
@@ -331,17 +332,19 @@ export const friends = {
 // ---------- Conversations ----------
 async function loadInbox() {
   // shortcut: loads every member row of every chat you're in; fine for small topics, page it if topics get big.
-  const [inbox, mem, topics, tmem, st] = await Promise.all([
+  const [inbox, mem, topics, tmem, st, roles] = await Promise.all([
     sb.rpc("dm_inbox"),
     sb.from("dm_members").select("id,conversation_id,user_id,joined_at,last_read_at").order("joined_at"),
     sb.from("dm_topics").select("id,name,icon,owner_id,invite_code,created_at"),
-    sb.from("dm_topic_members").select("id,topic_id,user_id,joined_at").order("joined_at"),
+    sb.from("dm_topic_members").select("id,topic_id,user_id,joined_at,role_id").order("joined_at"),
     sb.from("dm_status").select("user_id,emoji,label,expires_at").gt("expires_at", new Date().toISOString()),
+    sb.from("dm_topic_roles").select("id,topic_id,name,color,manage,created_at").order("created_at"),
   ]);
-  for (const r of [inbox, mem, topics, tmem, st]) if (r.error) throw r.error;
+  for (const r of [inbox, mem, topics, tmem, st, roles]) if (r.error) throw r.error;
   S.statuses = Object.fromEntries(st.data.map((r) => [r.user_id, r]));
   S.topics = Object.fromEntries(topics.data.map((t) => [t.id, { ...t, members: [], joined: null }]));
   S.tmembers = {};
+  S.troles = Object.fromEntries(roles.data.map((r) => [r.id, r]));
   for (const m of tmem.data) {
     const t = S.topics[m.topic_id];
     if (!t) continue;
@@ -367,6 +370,12 @@ export const topicList = () => Object.values(S.topics).sort((a, b) => (a.joined 
 /** A topic's chats: #general first, then A to Z. */
 export const topicChats = (tid) => Object.values(S.convos).filter((c) => c.topic_id === tid)
   .sort((a, b) => (b.name === "general") - (a.name === "general") || a.name.localeCompare(b.name));
+/** A topic's roles, in the order they were made. */
+export const topicRoles = (tid) => Object.values(S.troles).filter((r) => r.topic_id === tid).sort((a, b) => a.created_at.localeCompare(b.created_at));
+/** The role someone has in a topic, or null. */
+export const roleOf = (tid, uid) => S.troles[Object.values(S.tmembers).find((m) => m.topic_id === tid && m.user_id === uid)?.role_id] || null;
+/** Can someone manage a topic: its owner, or a role that says so. The server decides; this only shows the right buttons. */
+export const manages = (t, uid = S.user.id) => t.owner_id === uid || !!roleOf(t.id, uid)?.manage;
 export const topicUnread = (tid) => topicChats(tid).reduce((n, c) => n + (c.unread || 0), 0);
 export const homeUnread = () => convoList().reduce((n, c) => n + (c.unread || 0), 0);
 export const unreadTotal = () => Object.values(S.convos).reduce((n, c) => n + (c.unread || 0), 0);
@@ -400,6 +409,9 @@ export const topics = {
   async join(code) { const tid = await rpc("dm_join_topic", { code }); await reload(); return tid; },
   async leave(tid) { await rpc("dm_leave_topic", { tid }); dropTopic(tid); },
   async kick(tid, uid) { await rpc("dm_topic_kick", { tid, who: uid }); await reload(); },
+  async saveRole(tid, r) { await rpc("dm_role_save", { tid, rid: r.id || null, rname: r.name.trim(), rcolor: r.color, rmanage: !!r.manage }); await reload(); },
+  async deleteRole(tid, rid) { await rpc("dm_role_delete", { tid, rid }); await reload(); },
+  async giveRole(tid, who, rid) { await rpc("dm_role_give", { tid, who, rid }); await reload(); },
   async createChat(tid, name) { const cid = await rpc("dm_create_channel", { tid, cname: name }); await reload(); return cid; },
   async renameChat(cid, name) { await rpc("dm_rename_channel", { cid, cname: name }); await reload(); },
   async deleteChat(cid) { await rpc("dm_delete_channel", { cid }); dropConvo(cid); },
@@ -661,11 +673,25 @@ export const typingIn = (cid) => Object.entries(S.typing[cid] || {}).filter(([, 
 
 /** A 4leaf video for its card in a chat: { user_id, title, storage_path }, or null once it's gone. */
 const videos = {};
-export const leafVideo = (id) => (videos[id] ||= sb.from("videos").select("user_id,title,storage_path").eq("id", id).maybeSingle().then(async ({ data, error }) => {
+export const leafVideo = (id) => (videos[id] ||= sb.from("videos").select("user_id,title,storage_path,sound_id").eq("id", id).is("deleted_at", null).is("hidden_at", null).maybeSingle().then(async ({ data, error }) => {
   if (error) { delete videos[id]; throw error; }
   if (data) await needUsers([data.user_id]);
   return data;
 }));
+/** 4leaf's videos to pick from, newest first, without the people you blocked. */
+export async function leafVideos() {
+  const { data, error } = await sb.from("videos").select("id,user_id,title,storage_path").is("deleted_at", null).is("hidden_at", null).order("created_at", { ascending: false }).limit(200);
+  if (error) throw error;
+  await needUsers(data.map((v) => v.user_id));
+  return data.filter((v) => !S.blocked[v.user_id]);
+}
+const CLIP = `${CLOUD}/video/upload/c_limit,w_1280,h_1280,q_auto,vc_h264/`; // the same copy 4leaf plays
+/** Where a 4leaf video plays from. One with a borrowed sound gets that sound laid over it, as on 4leaf (videoURL there). */
+export async function clipURL(v) {
+  const path = v.storage_path.replace(/\.[^.]+$/, ".mp4");
+  const { data } = v.sound_id ? await sb.from("videos").select("storage_path").eq("id", v.sound_id).maybeSingle() : {};
+  return CLIP + (data ? `ac_none/l_audio:${data.storage_path.replace(/\.[^.]+$/, "").replace("/", ":")}/fl_layer_apply/` : "") + path;
+}
 
 // ---------- Live updates ----------
 function subscribe() {
@@ -680,6 +706,7 @@ function subscribe() {
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_music" }, ({ new: n }) => { if (n?.conversation_id) { S.music[n.conversation_id] = n; hooks.music.forEach((f) => f(n.conversation_id)); notify(); } })
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topics" }, onTopic)
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_members" }, onTopicMember)
+    .on("postgres_changes", { event: "*", schema: "public", table: "dm_topic_roles" }, ({ eventType, new: n, old: o }) => { if (eventType === "DELETE") delete S.troles[o.id]; else S.troles[n.id] = n; notify(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "dm_profiles" }, ({ new: n }) => { if (n?.user_id && S.users[n.user_id]) { S.extras[n.user_id] = n; notify(); } })
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "dm_keys" }, onKeyCopy)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "dm_key_versions" }, onKeyVersion)
@@ -832,7 +859,7 @@ function onTopicMember({ eventType, new: n, old: o }) {
     const t = S.topics[n.topic_id];
     if (!t.members.includes(n.user_id)) t.members.push(n.user_id);
     needUsers([n.user_id]);
-  }
+  } else if (S.tmembers[n.id]) S.tmembers[n.id] = n; // given another role
   notify();
 }
 export const removedFromTopic = signal(undefined); // name of a topic you left or were removed from

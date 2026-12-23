@@ -5,6 +5,10 @@ import { songOf, songText, youtubeId, placeIn, songLive, otherVersion } from "..
 test("a song survives the trip through a message", () => {
   for (const s of [{ id: "dQw4w9WgXcQ", title: "After LIKE", by: "IVE" }, { id: "a-b_c1D2e3F", title: "A · B", by: "C" }, { id: "dQw4w9WgXcQ", title: "No artist", by: "" }])
     assert.deepEqual(songOf(songText(s)), { ...s, played: true });
+  const w = { id: "dQw4w9WgXcQ", title: "A film", by: "X", watch: true }, ids = ["01234567-89ab-4def-8123-456789abcdef", "11234567-89ab-4def-8123-456789abcdef"];
+  assert.deepEqual(songOf(songText(w)), { ...w, played: true });
+  assert.deepEqual(songOf(songText({ title: "Clips", by: "", watch: true, ids })), { id: ids[0], ids, title: "Clips", by: "", watch: true, played: true });
+  for (const t of ["🎬 x", "🎬 x\nhttps://evil.example/1", "🎬 x\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://evil.example"]) assert.equal(songOf(t), null);
   assert.equal(songOf(songText({ id: "dQw4w9WgXcQ", title: "two\nlines", by: "x" })).title, "two lines");
 });
 test("only YouTube links are songs", () => {

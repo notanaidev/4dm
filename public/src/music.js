@@ -1,12 +1,15 @@
-// Songs: playing one just for you, or together with everyone in a chat who taps Listen.
+// Songs, and videos to watch: playing one just for you, or together with everyone in a chat who taps Listen or Watch.
+// 4leaf's own videos play in a plain <video>; everything else here is about YouTube.
 // The sound comes from YouTube's own player in an iframe. This talks to it with messages instead of loading YouTube's
 // script, because a script on this page could read your chat keys. Nothing contacts YouTube until you press play.
 import { signal, toast } from "./ui/kit.js";
-import { S, sb, rpc, send, discard, hooks, notify, messageBody, loadMessages } from "./store.js";
+import { S, sb, rpc, send, discard, hooks, notify, messageBody, loadMessages, leafVideo, clipURL } from "./store.js";
+import { displayName } from "./lib/format.js";
 import { songOf, songText, placeIn, songLive, otherVersion } from "./lib/song.js";
 
 export const PLAYER = "https://www.youtube-nocookie.com";
 /** What this device is playing: { cid, mid, id, title, by, together, pick, state, t, at, length, muted, stuck }.
+ *  watch: a video, shown big. ids, item: it's these 4leaf videos, and the one that's on.
  *  pick: just chosen for the call; it's sent there once it really plays (YouTube blocks some uploads on other sites).
  *  state: "loading" | "playing" | "paused" | "ended". t: seconds in, as of `at`. stuck: the browser wants a tap on the video first. */
 export const playing = signal(null);
@@ -20,20 +23,52 @@ export const sharedIn = (cid) => (songLive(S.music[cid], serverNow()) ? S.music[
 
 // ---------- YouTube's player ----------
 const post = (m) => frame?.contentWindow?.postMessage(JSON.stringify({ ...m, id: "music", channel: "widget" }), PLAYER);
-const cmd = (func, ...args) => post({ event: "command", func, args });
-/** The dock hands over its iframe (null when it goes away). */
+const isClip = () => frame?.tagName === "VIDEO"; // a 4leaf video, not YouTube's player
+const CLIP = { playVideo: playClip, pauseVideo: () => frame.pause(), seekTo: (t) => { frame.currentTime = t; }, mute: () => { frame.muted = true; }, unMute: () => { frame.muted = false; } };
+const cmd = (func, ...args) => (isClip() ? CLIP[func](...args) : post({ event: "command", func, args }));
+function playClip() {
+  const el = frame;
+  el.play().catch((e) => e.name === "NotAllowedError" && frame === el && patch({ stuck: true }));
+}
+/** The dock hands over its player, an iframe or a <video>. Returns what to do when that one goes away. */
 export function attach(el) {
-  if (el === frame) return;
   frame = el; greet();
+  const gone = () => { if (frame === el) { frame = null; greet(); } };
+  if (!isClip()) return gone;
+  const at = () => patch({ t: el.currentTime, at: Date.now() }), on = (name, fn) => el.addEventListener(name, () => frame === el && playing.get()?.ids && fn());
+  on("playing", () => { at(); onState(1); });
+  on("pause", () => el.ended || onState(2));
+  on("ended", () => onState(0));
+  on("timeupdate", at);
+  on("loadedmetadata", () => gotLength(el.duration));
+  on("error", failed);
+  load(playing.get());
+  return gone;
 }
 function greet() {
   heard = false; clearInterval(hello);
-  if (frame) hello = setInterval(() => (heard ? clearInterval(hello) : post({ event: "listening" })), 300);
+  if (frame && !isClip()) hello = setInterval(() => (heard ? clearInterval(hello) : post({ event: "listening" })), 300);
 }
 export const playerURL = (n) => `${PLAYER}/embed/${n.id}?${new URLSearchParams({ enablejsapi: 1, origin: location.origin, autoplay: 1, playsinline: 1, controls: 0, rel: 0, start: Math.floor(n.t || 0) })}`;
 function load(n) { // the next song in the same player, which keeps the browser's permission to make sound
+  if (!!n?.ids !== isClip()) return; // the dock is about to swap players, and the new one starts by itself
+  if (n.ids) return loadClip(n);
   if (heard) { cmd("loadVideoById", n.id, Math.max(0, n.t || 0)); watchStuck(); }
   else if (frame) { frame.src = playerURL(n); greet(); }
+}
+async function loadClip(n) {
+  const el = frame, id = n.ids[n.item], v = await leafVideo(id).catch(() => null), src = v && await clipURL(v).catch(() => null), now = playing.get();
+  if (frame !== el || now?.ids?.[now.item] !== id) return; // on to something else by now
+  if (!src) return more(now) && now.together ? next().catch(() => {}) : failed(); // deleted since
+  patch({ title: v.title || "4leaf video", by: displayName(S.users[v.user_id]) });
+  el.src = src;
+  if (now.t > 1) el.currentTime = place();
+  playClip(); watchStuck();
+}
+function gotLength(secs) {
+  const n = playing.get();
+  patch({ length: secs });
+  if (n.together && !S.music[n.cid]?.length) quiet("dm_music_length", { mid: n.mid, secs, it: n.item });
 }
 function watchStuck() {
   clearTimeout(stuckTimer);
@@ -41,7 +76,7 @@ function watchStuck() {
 }
 
 addEventListener("message", (e) => {
-  if (e.origin !== PLAYER || !frame || e.source !== frame.contentWindow) return;
+  if (e.origin !== PLAYER || !frame || isClip() || e.source !== frame.contentWindow) return;
   let m; try { m = JSON.parse(e.data); } catch { return; }
   if (!heard) { heard = true; cmd("addEventListener", "onError"); cmd("addEventListener", "onStateChange"); cmd("addEventListener", "onAutoplayBlocked"); }
   if (m.event === "onError") return failed();
@@ -52,10 +87,9 @@ addEventListener("message", (e) => {
   if (i.videoData?.video_id && i.videoData.video_id !== playing.get().id) return; // still about the song before
   const p = {};
   if (typeof i.currentTime === "number") { p.t = i.currentTime; p.at = Date.now(); }
-  if (i.duration > 0 && i.duration !== playing.get().length) p.length = i.duration;
   if (typeof i.muted === "boolean") p.muted = i.muted;
   if (Object.keys(p).length) patch(p);
-  if (p.length && playing.get().together && !S.music[playing.get().cid]?.length) quiet("dm_music_length", { mid: playing.get().mid, secs: p.length });
+  if (i.duration > 0 && i.duration !== playing.get().length) gotLength(i.duration);
   if (typeof i.playerState === "number") onState(i.playerState);
 });
 function onState(s) {
@@ -74,6 +108,7 @@ function onState(s) {
   else if (s === 0 && n.state !== "ended") {
     patch({ state: "ended" });
     if (!n.together) return;
+    if (more(n)) return next().catch(() => {});
     setTimeout(() => {
       if (playing.get()?.mid !== n.mid || playing.get().state !== "ended") return; // someone put on another song
       quiet("dm_music_end", { mid: n.mid }); playing.set(null);
@@ -84,14 +119,14 @@ export const blocked = new Set(); // ids of videos that turned out not to play h
 function failed() {
   const n = playing.get();
   if (!n) return;
-  blocked.add(n.id);
+  if (!n.ids) blocked.add(n.id);
   const next = n.pick && otherVersion(n.pick.song, n.pick.list, blocked);
   if (next) {
     playing.set({ ...n, ...next, state: "loading", t: 0, at: Date.now(), length: null, stuck: false });
     heard = false; load(playing.get()); // a player that hit an error starts over
     return watchStuck();
   }
-  toast(n.pick ? "YouTube doesn't let that song play here. Pick another one." : "YouTube doesn't let this one play here. Search for another version of it.", "error");
+  toast(n.ids ? "That video won't play here." : n.pick ? `YouTube doesn't let that ${n.watch ? "video" : "song"} play here. Pick another one.` : "YouTube doesn't let this one play here. Search for another version of it.", "error");
   stop();
   n.pick?.again();
 }
@@ -113,11 +148,11 @@ function align(now) {
 }
 setInterval(align, 3000);
 function share(play, pos) {
-  const { cid, mid } = playing.get(), before = S.music[cid];
+  const { cid, mid, item: it } = playing.get(), before = S.music[cid];
   // Take it as done right away, or this player would obey the old state in the moment before the server answers.
   if (before) S.music[cid] = { ...before, playing: play, position: pos, at: new Date(serverNow()).toISOString() };
   notify();
-  return ask("dm_music_set", { cid, mid, play, pos }).then((row) => row && (seen = row.at), (e) => { S.music[cid] = before; toast(e.message, "error"); });
+  return ask("dm_music_set", { cid, mid, play, pos, it }).then((row) => row && (seen = row.at), (e) => { S.music[cid] = before; toast(e.message, "error"); });
 }
 
 /** The shared song in a chat changed (live update, or after reconnecting). */
@@ -125,14 +160,15 @@ async function follow(cid) {
   const n = playing.get(), row = S.music[cid];
   if (!n?.together || n.cid !== cid) return;
   if (!row?.active || !row.listeners.includes(S.user.id)) { if (n.state !== "ended") playing.set(null); return; }
-  if (row.at === seen && row.message_id === n.mid) return;
+  const same = row.message_id === n.mid && row.item === n.item;
+  if (row.at === seen && same) return;
   seen = row.at;
-  if (row.message_id !== n.mid) {
+  if (!same) {
     const song = await songAt(cid, row.message_id);
     if (S.music[cid] !== row || playing.get()?.cid !== cid) return;
     if (!song) return stop();
     mine = false;
-    playing.set({ ...n, ...song, mid: row.message_id, state: "loading", length: null, stuck: false, t: placeIn(row, serverNow()), at: Date.now() });
+    playing.set({ ...n, ...PLAIN, ...song, mid: row.message_id, item: row.item, state: "loading", length: null, stuck: false, t: placeIn(row, serverNow()), at: Date.now() });
     return load(playing.get());
   }
   const to = placeIn(row, serverNow());
@@ -153,10 +189,11 @@ export async function songAt(cid, mid) {
   return (songs[mid] ||= await messageBody(mid).then(songOf, () => null));
 }
 
+const PLAIN = { watch: false, ids: null, item: 0 };
 function start(n) {
   const old = playing.get();
   if (old?.together && (old.cid !== n.cid || !n.together)) quiet("dm_music_leave", {});
-  playing.set({ state: "loading", t: 0, at: Date.now(), length: null, muted: false, stuck: false, ...n });
+  playing.set({ state: "loading", t: 0, at: Date.now(), length: null, muted: false, stuck: false, ...PLAIN, ...n });
   if (old) load(playing.get()); // the dock is already there; otherwise it opens with this song
   watchStuck();
 }
@@ -172,9 +209,17 @@ export async function playTogether(cid, mid, song) {
 export async function listen(cid) {
   const row = await ask("dm_music_join", { cid });
   const song = row && await songAt(cid, row.message_id);
-  if (!song) throw new Error(row ? "This device can't open that song's message yet." : "That song has finished.");
+  if (!song) throw new Error(row ? "This device can't open that song's message yet." : "That has finished.");
   seen = row.at; mine = false;
-  start({ ...song, cid, mid: row.message_id, together: true, t: placeIn(row, serverNow()) });
+  start({ ...song, item: row.item, cid, mid: row.message_id, together: true, t: placeIn(row, serverNow()) });
+}
+/** Is there another 4leaf video after this one? */
+export const more = (n) => !!n.ids && n.item + 1 < n.ids.length;
+/** On to it, for everyone. All the players ask when a video ends; the server only counts the first. */
+export async function next() {
+  const { cid, mid, item } = playing.get();
+  await ask("dm_music_step", { cid, mid, was: item, nxt: item + 1 });
+  return follow(cid);
 }
 export function stop() {
   if (playing.get()?.together) quiet("dm_music_leave", {});
@@ -200,8 +245,9 @@ export function seek(to) {
 export function mute() { const m = !playing.get().muted; cmd(m ? "mute" : "unMute"); patch({ muted: m }); }
 
 // ---------- Finding and sending ----------
-export async function findSongs(q) {
-  const { data, error } = await sb.functions.invoke("dm-music", { body: { q } });
+/** kind "video": anything on YouTube, not just music. */
+export async function findSongs(q, kind) {
+  const { data, error } = await sb.functions.invoke("dm-music", { body: { q, kind } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error || "Couldn't search. Check your connection and try again.");
   return data;
 }
@@ -216,7 +262,7 @@ async function announce() {
   try {
     if (!S.msgs[cid]) await loadMessages(cid); // in the call, but looking at something else
     const [m] = await send(cid, { text: songText(song) });
-    if (m.pending) { discard(cid, m.id); throw new Error("Couldn't put that song on. Check your connection and try again."); }
+    if (m.pending) { discard(cid, m.id); throw new Error("Couldn't put that on. Check your connection and try again."); }
     if (!here()) return;
     const row = await ask("dm_music_play", { cid, mid: m.id });
     if (!here()) return playing.get() || rpc("dm_music_leave", { cid });
@@ -224,7 +270,7 @@ async function announce() {
     const n = playing.get();
     seen = row.at; mine = false;
     patch({ mid: m.id, together: true, pick: null });
-    if (n.length) quiet("dm_music_length", { mid: m.id, secs: n.length });
+    if (n.length) quiet("dm_music_length", { mid: m.id, secs: n.length, it: n.item });
     share(n.state === "playing", place());
   } catch (e) { toast(e.message, "error"); if (here()) stop(); }
 }

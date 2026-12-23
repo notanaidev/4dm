@@ -10,6 +10,9 @@ import { ago } from "../lib/time.js";
 import { PageHead } from "./friends.js";
 import { lockSettings, setLock, makePasscode, makeBiometric, canBiometric } from "./lock.js";
 
+const plain = (name) => name.replace(" · ", ", ");
+const lastUsed = (iso) => { const a = ago(Date.parse(iso)); return a === "now" ? "just now" : /^\d+[mhd]$/.test(a) ? a + " ago" : a; };
+
 export function SafetyPage() {
   const s = useStore();
   const [lock, setLockState] = useState(lockSettings());
@@ -32,7 +35,7 @@ export function SafetyPage() {
     } catch (x) { toast(x.message, "error"); }
   };
   const remove = async (d) => {
-    if (!await confirmAction({ title: `Remove ${d.name}?`, text: "It stops getting notifications and can't read new messages. If it's still signed in, it signs itself out the next time it opens DMs. If you think someone else has it, use Sign out everywhere.", confirm: "Remove device", danger: true })) return;
+    if (!await confirmAction({ title: `Remove ${plain(d.name)}?`, text: "It stops getting notifications and can't read new messages. If it's still signed in, it signs itself out the next time it opens DMs. If you think someone else has it, use Sign out everywhere.", confirm: "Remove device", danger: true })) return;
     removeDevice(d.id).then(() => toast("Device removed"), (x) => toast(x.message, "error"));
   };
 
@@ -56,8 +59,8 @@ export function SafetyPage() {
         <h2>Your devices</h2>
         <p class="muted small">You get an alert when a new device signs in. If you see one that isn't yours, remove it or sign out everywhere.</p>
         <ul class="devices">${mine.map((d) => html`<li key=${d.id}>
-          <span><b>${d.name}${d.id === s.device?.id && html` <span class="tag">This device</span>`}</b>
-            <small>Last used ${ago(Date.parse(d.last_seen_at))}, added ${new Date(d.created_at).toLocaleDateString()}</small></span>
+          <span><b>${plain(d.name)}${d.id === s.device?.id && html` <span class="tag">This device</span>`}</b>
+            <small>Last used ${lastUsed(d.last_seen_at)}, added ${new Date(d.created_at).toLocaleDateString()}</small></span>
           ${d.id !== s.device?.id && html`<button class="btn btn-ghost sm" onClick=${() => remove(d)}>Remove</button>`}
         </li>`)}</ul>
         <button class="btn btn-danger" onClick=${everywhere}>Sign out everywhere</button>

@@ -266,7 +266,10 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.6); }
 .page-head h1 { font: 700 22px/1.2 var(--display); letter-spacing: -.015em; white-space: nowrap; }
 .head-icon { display: none; }
 .page-body { flex: 1; overflow-y: auto; padding: 20px 20px 40px; }
-.page-body.narrow { max-width: 680px; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+/* One 640px column in the middle, with its title above it; the scrollbar stays at the edge */
+.page:has(> .narrow) > .page-head { padding-left: max(20px, calc((100% - 640px) / 2)); }
+.page-body:not(.narrow) > :where(*) { max-width: 760px; }
+.page-body.narrow { padding-inline: max(20px, calc((100% - 640px) / 2)); scrollbar-width: thin; scrollbar-color: var(--raise-2) transparent; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .tabs { display: flex; gap: 24px; flex: 1; align-self: stretch; margin-left: 18px; overflow-x: auto; scrollbar-width: none; }
 .tab { flex: none; padding: 0 1px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 15px; white-space: nowrap; }
 .tab:hover { color: var(--paper); }

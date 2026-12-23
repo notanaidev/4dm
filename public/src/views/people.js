@@ -1,7 +1,7 @@
 // People: someone's profile page, picking friends (new DM, new group, add to group),
 // and the quick switcher ("Find or start a chat").
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { useStore, friends, chats, convoList, isOnline, statusOf, loadNote, saveNote } from "../store.js";
+import { sb, useStore, friends, chats, convoList, isOnline, statusOf, loadNote, saveNote } from "../store.js";
 import { go, back } from "../router.js";
 import { Sheet, Avatar, Tint, signal, toast, confirmAction, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
@@ -28,7 +28,13 @@ export async function messageUser(id) {
 /** Someone's profile, as a page of its own: "#/profile/<id>" */
 export function ProfilePage({ id }) {
   const s = useStore();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [roles, setRoles] = useState([]);
+  // 4leaf's role badges, given in its moderator panel
+  useEffect(() => {
+    let here = true; setRoles([]);
+    sb.from("user_roles").select("roles(*)").eq("user_id", id).then(({ data }) => here && setRoles((data || []).map((x) => x.roles).sort((a, b) => a.created_at.localeCompare(b.created_at))), () => {});
+    return () => { here = false; };
+  }, [id]);
   const u = s.users[id], me = id === s.user.id, rel = s.rel[id], blocked = s.blocked[id];
   const leave = html`<button class="icon-btn hero-back" onClick=${() => back("#/")} aria-label="Back" title="Back"><${Icon} name="back"/></button>`;
   if (!u) return html`<section class="page">${leave}<${Empty} icon="friends" title="Profile not found" text="They may have deleted their account, or you don't share a chat with them."/></section>`;
@@ -44,8 +50,9 @@ export function ProfilePage({ id }) {
     <header class="hero" style=${x.accent ? `--pc:${x.accent}` : ""}>
       <div class=${"hero-bg" + (x.banner_path ? "" : " plain")} aria-hidden="true">${x.banner_path ? html`<img src=${bannerURL(x.banner_path)} alt=""/>` : !x.accent && html`<${Tint} user=${u}/>`}</div>
       ${leave}
-      <${Avatar} user=${u} size=${136} online=${isOnline(id)}/>
-      <div class="hero-text"><h1>${displayName(u)}</h1><p>@${u.username}${isOnline(id) ? " · Online" : ""}${rel?.state === "friend" ? " · Friends" : ""}</p></div>
+      <span class=${roles.length ? "role-ring look-" + roles[0].look : ""}><${Avatar} user=${u} size=${136} online=${isOnline(id)}/></span>
+      <div class="hero-text"><h1>${displayName(u)}</h1><p>@${u.username}${isOnline(id) ? " · Online" : ""}${rel?.state === "friend" ? " · Friends" : ""}</p>
+        ${roles.length > 0 && html`<div class="role-list">${roles.map((r, i) => html`<span key=${r.id} class=${`role look-${r.look}` + (i ? "" : " top")}><i aria-hidden="true">${r.emoji}</i>${r.name}</span>`)}</div>`}</div>
     </header>
     <div class="hero-actions">
       ${me ? html`<button class="btn btn-sun" onClick=${() => go("#/settings")}>Edit profile</button>

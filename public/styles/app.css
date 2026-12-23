@@ -1045,3 +1045,31 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .boot .find { pointer-events: none; }
 .sk-av, .sk-row span i { animation: none; } /* message placeholders stay still too */
 @media (max-width: 899px) { .boot .side-wrap { height: 100%; } }
+
+/* Role badges (both apps; keep in step): foil and gem finishes, a medallion for the emoji, and a glint that crosses the top one */
+.role{position:relative;isolation:isolate;overflow:hidden;display:inline-flex;align-items:center;gap:9px;min-height:40px;padding:4px 16px 4px 5px;border-radius:13px;font-size:14.5px;font-weight:750;letter-spacing:-.01em;line-height:1.15;color:var(--rt);background:var(--rf);background-size:200% 100%;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1.5px 0 rgba(0,0,0,.28),inset 0 0 0 1px var(--re,rgba(255,255,255,.18)),0 5px 18px -4px var(--rg)}
+.role i{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;font-style:normal;font-size:17px;line-height:1;background:var(--rc,rgba(0,0,0,.24));box-shadow:inset 0 1.5px 3px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.28)}
+.look-gold{--rf:linear-gradient(105deg,#e2a92f,#ffe596 20%,#fffae0 32%,#f2c44c 48%,#d99b28 66%,#ffe28c 84%,#e0a632);--rt:#3a2300;--rg:rgba(255,196,60,.6);--rc:rgba(110,62,0,.3)}
+.look-holo{--rf:linear-gradient(105deg,#8ff0ff,#c5b3ff 17%,#ffbfe6 34%,#ffe79a 50%,#b4f7cd 66%,#9fb8ff 83%,#8ff0ff);--rt:#1d1145;--rg:rgba(196,160,255,.7);--rc:rgba(255,255,255,.5)}
+.look-midnight{--rf:linear-gradient(105deg,#08080f,#2c2b40 28%,#12111d 48%,#33304a 72%,#08080f);--rt:#ffe09a;--rg:rgba(255,205,110,.34);--re:#d6a748;--rc:linear-gradient(135deg,#ffe9ae,#b98422)}
+.look-ruby{--rf:linear-gradient(105deg,#8a0c2d,#d62a53 28%,#a8123b 48%,#d92f59 72%,#7c0a27);--rt:#fff;--rg:rgba(240,40,90,.6)}
+.look-emerald{--rf:linear-gradient(105deg,#04563a,#0c7f54 28%,#066143 48%,#0e8458 72%,#034a31);--rt:#fff;--rg:rgba(20,200,130,.5)}
+.look-sapphire{--rf:linear-gradient(105deg,#12309a,#2f66e8 28%,#1a41bd 48%,#326aeb 72%,#0f2a86);--rt:#fff;--rg:rgba(60,120,255,.6)}
+.look-amethyst{--rf:linear-gradient(105deg,#4b1591,#8b41ea 28%,#6323bd 48%,#8d45ec 72%,#3f107c);--rt:#fff;--rg:rgba(150,80,255,.6)}
+.look-rose{--rf:linear-gradient(105deg,#eba793,#ffd9cd 20%,#fff2ec 32%,#f0b2a0 48%,#e0957f 66%,#ffd3c5 84%,#e9a48f);--rt:#4a1409;--rg:rgba(255,160,135,.5);--rc:rgba(120,40,20,.24)}
+.look-silver{--rf:linear-gradient(105deg,#b9c3cf,#eef2f7 20%,#fff 32%,#c9d2dc 48%,#a9b4c1 66%,#eaeff5 84%,#b7c1cd);--rt:#1a222d;--rg:rgba(200,215,235,.42);--rc:rgba(30,45,65,.2)}
+.look-bronze{--rf:linear-gradient(105deg,#cb8950,#f0bd8b 20%,#fbdcba 32%,#d99a63 48%,#c07e45 66%,#efbb88 84%,#c8864d);--rt:#2f1400;--rg:rgba(225,145,80,.45);--rc:rgba(80,35,0,.28)}
+.role.top::after{content:"";position:absolute;z-index:1;inset:-20% auto -20% 0;width:46px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);transform:translateX(-80px) skewX(-20deg);animation:glint 6s .6s ease-in-out infinite;pointer-events:none}
+.role.look-holo{animation:holo 9s linear infinite}
+@keyframes glint{0%{transform:translateX(-80px) skewX(-20deg)}22%,100%{transform:translateX(420px) skewX(-20deg)}}
+@keyframes holo{to{background-position:-200% 0}}
+/* small, beside a name */
+.role.mini{min-height:20px;gap:4px;padding:1px 8px 1px 3px;border-radius:7px;font-size:11px;font-weight:750;vertical-align:middle;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(0,0,0,.2),inset 0 0 0 1px var(--re,transparent)}
+.role.mini i{width:auto;height:auto;font-size:11.5px;background:none;box-shadow:none}
+/* a ring in the finish of someone's top role around their picture */
+.role-ring{position:relative;display:block;padding:9px;border-radius:50%;background:var(--rf);background-size:200% 100%;box-shadow:0 0 34px -4px var(--rg)}
+.role-ring .av,.role-ring .avatar{box-shadow:0 0 0 4px var(--ink)}
+.role-ring.look-holo{animation:holo 9s linear infinite}
+@media (prefers-reduced-motion:reduce){.role.top::after{display:none}.role.look-holo,.role-ring.look-holo{animation:none}}
+.role-list { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+.hero .role-ring { flex: none; width: max-content; }

@@ -5,12 +5,12 @@ const SONG = /^🎵 (.+)\nhttps:\/\/youtu\.be\/([\w-]{11})$/u;
 
 export const youtubeId = (text) => LINK.exec(text || "")?.[1] || null;
 export const songText = ({ id, title, by }) => `🎵 ${title.replace(/\s+/g, " ")}${by ? ` · ${by.replace(/\s+/g, " ")}` : ""}\nhttps://youtu.be/${id}`;
-/** The song a message holds: { id, title, by }, or null. */
+/** The song a message holds: { id, title, by }, or null. played: put on in a call, not a link someone pasted. */
 export function songOf(body) {
   const m = SONG.exec(body || "");
   if (m) {
     const cut = m[1].lastIndexOf(" · ");
-    return { id: m[2], title: cut > 0 ? m[1].slice(0, cut) : m[1], by: cut > 0 ? m[1].slice(cut + 3) : "" };
+    return { id: m[2], title: cut > 0 ? m[1].slice(0, cut) : m[1], by: cut > 0 ? m[1].slice(cut + 3) : "", played: true };
   }
   const id = /^https?:\/\/\S+$/.test((body || "").trim()) && youtubeId(body);
   return id ? { id, title: "YouTube video", by: "" } : null;

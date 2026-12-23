@@ -30,7 +30,7 @@ export function lastLine(c, users, me) {
   const who = c.last_author === me ? "You" : displayName(users[c.last_author]);
   if (c.last_kind === "system") return `${who} ${c.last_body}`;
   const song = songOf(c.last_body);
-  const what = (song ? `Song: ${song.title}` : videoOf(c.last_body) ? "Shared a video" : c.last_body) || (c.last_ct ? "Encrypted message" : `sent a ${mediaName(c.last_media).toLowerCase()}`);
+  const what = (song ? song.played ? `Played ${song.title}` : "Shared a song" : videoOf(c.last_body) ? "Shared a video" : c.last_body) || (c.last_ct ? "Encrypted message" : `sent a ${mediaName(c.last_media).toLowerCase()}`);
   return c.kind === "group" || c.last_author === me ? `${who}: ${what}` : what;
 }
 

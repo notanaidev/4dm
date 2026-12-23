@@ -10,7 +10,7 @@ import { FriendsPage } from "./friends.js";
 import { ChatPage } from "./chat.js";
 import { SettingsPage } from "./settings.js";
 import { SafetyPage } from "./safety.js";
-import { ProfilePage, PickerHost, SwitcherHost } from "./people.js";
+import { ProfilePage, PickerHost, ForwardHost, SwitcherHost } from "./people.js";
 import { StatusHost } from "./status.js";
 import { BellHost } from "./mebar.js";
 import { TourHost } from "./tour.js";
@@ -137,7 +137,7 @@ function Layout({ route }) {
   // Opened from a call notification: "#/c/<chat>?call=<call>"
   useEffect(() => { if (route.query.call) ringFor(route.query.call); }, [route.query.call, !!s.calls[chat]]);
   const calls = html`<${IncomingCall}/><${CallDock} here=${!!s.call && chat === s.call.cid}/>`;
-  const hosts = html`<${PickerHost}/><${SwitcherHost}/><${TopicHost}/><${StatusHost}/><${BellHost}/><${TourHost}/><${SongHost}/>`;
+  const hosts = html`<${PickerHost}/><${ForwardHost}/><${SwitcherHost}/><${TopicHost}/><${StatusHost}/><${BellHost}/><${TourHost}/><${SongHost}/>`;
   // Phones show one thing at a time; on the home screen that's the chat list.
   if (phone && (name === "home" || (name === "t" && s.topics[route.param]))) return html`<div class=${"layout view-home" + (s.call ? " has-dock" : "")}>
     <main id="main" class="main" tabindex="-1"><${NetBar}/><${Sidebar} active="home" topic=${topic}/></main>

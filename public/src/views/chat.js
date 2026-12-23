@@ -8,12 +8,13 @@ import { go } from "../router.js";
 import { Avatar, Tint, Empty, Menu, Sheet, toast, confirmAction, useFocusTrap } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { ConvoIcon } from "./sidebar.js";
-import { openProfile, openPicker } from "./people.js";
+import { openProfile, openPicker, openForward } from "./people.js";
 import { Mood } from "./status.js";
 import { previewsOn, unencrypted, encryptionReady } from "../secure.js";
 import { CallButtons, CallBanner, CallStage, callExpanded } from "./call.js";
 import { openTopic } from "./topics.js";
 import { SongCard, MusicBanner } from "./music.js";
+import { songOver, playing } from "../music.js";
 import { songOf } from "../lib/song.js";
 import { videoOf } from "../lib/video.js";
 import { LEAF } from "../leaf.js";
@@ -171,15 +172,24 @@ function Members({ c }) {
 function MessageList({ c, title, onReply, editing, setEditing }) {
   const s = useStore();
   const box = s.msgs[c.id];
-  const list = box?.list || [];
+  playing.use();
+  const list = (box?.list || []).filter((m) => !songOver(m));
   const scroller = useRef(), top = useRef(), anchor = useRef(null), stick = useRef(true);
   const [unseenBelow, setUnseenBelow] = useState(false);
   const rows = groupMessages(list);
   const lastId = list.at(-1)?.id;
   const seenId = seenLast(c);
   // Where you'd stopped reading when you opened the chat: a "New" line goes above the first message after that.
-  const [readTo] = useState(() => (c.unread > 0 ? S.reads[c.id]?.[s.user.id] || null : null));
+  const [readTo, setReadTo] = useState(() => (c.unread > 0 ? S.reads[c.id]?.[s.user.id] || null : null));
   const newId = readTo && list.find((m) => m.created_at > readTo && m.author_id !== s.user.id && m.kind === "text" && !m.pending)?.id;
+
+  // It goes away once you've had the newest message on screen for a few seconds.
+  useEffect(() => {
+    if (!newId) return;
+    let seen = 0;
+    const t = setInterval(() => { if (stick.current && !document.hidden && ++seen >= 4) setReadTo(null); }, 1000);
+    return () => clearInterval(t);
+  }, [newId]);
 
   // Keep the view pinned to the newest message unless you've scrolled up; keep your place when older ones load above.
   useLayoutEffect(() => {
@@ -330,6 +340,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
         ${QUICK.slice(0, 3).map((e) => html`<button onClick=${() => react(e)} aria-label=${`React with ${e}`} title=${`React ${e}`}>${e}</button>`)}
         <button onClick=${() => setPalette(!palette)} aria-label="Add reaction" title="Add reaction"><${Icon} name="smile" size=${18}/></button>
         <button onClick=${() => { onReply(m); document.getElementById("composer")?.focus(); }} aria-label="Reply" title="Reply"><${Icon} name="reply" size=${18}/></button>
+        ${!m.locked && !song?.played && html`<button onClick=${() => openForward(m)} aria-label="Forward" title="Forward"><${Icon} name="send" size=${18}/></button>`}
         ${mine && m.body && !song && !video && html`<button onClick=${() => setEditing(m.id)} aria-label="Edit" title="Edit"><${Icon} name="edit" size=${18}/></button>`}
         ${m.body && html`<button onClick=${() => navigator.clipboard?.writeText(m.body).then(() => toast("Copied"))} aria-label="Copy text" title="Copy text"><${Icon} name="copy" size=${18}/></button>`}
         ${mine && html`<button class="danger" onClick=${remove} aria-label="Delete" title="Delete"><${Icon} name="trash" size=${18}/></button>`}

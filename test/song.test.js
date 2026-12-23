@@ -4,13 +4,14 @@ import { songOf, songText, youtubeId, placeIn, songLive, otherVersion } from "..
 
 test("a song survives the trip through a message", () => {
   for (const s of [{ id: "dQw4w9WgXcQ", title: "After LIKE", by: "IVE" }, { id: "a-b_c1D2e3F", title: "A · B", by: "C" }, { id: "dQw4w9WgXcQ", title: "No artist", by: "" }])
-    assert.deepEqual(songOf(songText(s)), s);
+    assert.deepEqual(songOf(songText(s)), { ...s, played: true });
   assert.equal(songOf(songText({ id: "dQw4w9WgXcQ", title: "two\nlines", by: "x" })).title, "two lines");
 });
 test("only YouTube links are songs", () => {
   for (const u of ["https://youtu.be/dQw4w9WgXcQ?si=x", "https://www.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ&t=3", "https://m.youtube.com/watch?v=dQw4w9WgXcQ", "https://music.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtube.com/shorts/dQw4w9WgXcQ"])
     assert.equal(youtubeId(u), "dQw4w9WgXcQ", u);
   assert.equal(songOf("https://youtu.be/dQw4w9WgXcQ").id, "dQw4w9WgXcQ");
+  assert.equal(songOf("https://youtu.be/dQw4w9WgXcQ").played, undefined); // a pasted link stays in the chat
   for (const t of [null, "", "hi", "look https://youtu.be/dQw4w9WgXcQ", "https://example.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/tooshort", "🎵 x\nhttps://evil.example/dQw4w9WgXcQ"]) assert.equal(songOf(t), null, String(t));
 });
 test("a shared song's place moves only while it plays", () => {

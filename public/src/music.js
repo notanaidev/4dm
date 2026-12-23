@@ -143,6 +143,9 @@ async function follow(cid) {
 hooks.music.add(follow);
 hooks.signOut.add(() => playing.set(null));
 
+/** A song put on in a call shows in the chat only while it plays; after that it would just be clutter. */
+export const songOver = (m) => !m.media_kind && !m.locked && !m.pending && !!songOf(m.body)?.played && sharedIn(m.conversation_id)?.message_id !== m.id && playing.get()?.mid !== m.id;
+
 const songs = {}; // message id -> song, for shared songs further back than the loaded messages
 export async function songAt(cid, mid) {
   const here = S.msgs[cid]?.list.find((m) => m.id === mid);

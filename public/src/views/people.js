@@ -1,11 +1,11 @@
 // People: someone's profile page, picking friends (new DM, new group, add to group),
 // and the quick switcher ("Find or start a chat").
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { sb, useStore, friends, chats, convoList, isOnline, statusOf, loadNote, saveNote } from "../store.js";
+import { S, sb, useStore, friends, chats, convoList, isOnline, statusOf, loadNote, saveNote, dmOther, send, loadMessages } from "../store.js";
 import { go, back } from "../router.js";
 import { Sheet, Avatar, Tint, signal, toast, confirmAction, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
-import { displayName, convoTitle, bannerURL, siteName, ACTIVITY } from "../lib/format.js";
+import { CLOUD, displayName, convoTitle, bannerURL, mediaURL, siteName, ACTIVITY } from "../lib/format.js";
 import { ConvoIcon } from "./sidebar.js";
 import { Mood, openStatus } from "./status.js";
 import { CallButtons } from "./call.js";
@@ -138,6 +138,57 @@ function Picker({ mode, cid }) {
       ${!shown.length && html`<p class="muted center">No friends match “${q}”.</p>`}`
     : html`<${Empty} title=${mode === "add" ? "Everyone's already here" : "No friends yet"} text=${mode === "add" ? "All your friends are in this group." : "Add friends first, then you can message them or start a group."}>
         ${mode === "new" && html`<button class="btn btn-sun" onClick=${() => { close(); go("#/friends/add"); }}>Add a friend</button>`}<//>`}
+  <//>`;
+}
+
+// ---------- Forward a message ----------
+const forwardSig = signal(null); // the message
+export const openForward = (m) => forwardSig.set(m);
+export function ForwardHost() {
+  const m = forwardSig.use();
+  return m ? html`<${Forward} key=${m.id} m=${m} onClose=${() => forwardSig.set(null)}/>` : null;
+}
+/** The file itself, to attach again: every message needs its own copy, or deleting one would break the other. */
+async function fileOf(m) {
+  const url = m.media_kind === "image" ? `${CLOUD}/image/upload/${m.media_path}` : mediaURL(m.media_path, m.media_kind);
+  const blob = await fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject()), () => Promise.reject()).catch(() => { throw new Error("Couldn't get that file. It may have been deleted."); });
+  return new File([blob], "forwarded", { type: blob.type });
+}
+function Forward({ m, onClose }) {
+  const s = useStore();
+  const [q, setQ] = useState(""), [picked, setPicked] = useState([]), [busy, setBusy] = useState(false);
+  const all = Object.values(s.convos).filter((c) => !s.blocked[dmOther(c)]).sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
+  const dmWith = new Set(all.map(dmOther));
+  const rows = [
+    ...all.map((c) => ({ id: c.id, title: convoTitle(c, s.users, s.user.id), sub: c.kind === "channel" ? s.topics[c.topic_id]?.name || "Topic" : c.kind === "group" ? `${c.members.length} people` : "@" + (s.users[dmOther(c)]?.username || ""), pic: html`<${ConvoIcon} c=${c} size=${36}/>` })),
+    ...Object.entries(s.rel).filter(([id, r]) => r.state === "friend" && !dmWith.has(id) && !s.blocked[id] && s.users[id])
+      .map(([id]) => ({ id, friend: true, title: displayName(s.users[id]), sub: "@" + s.users[id].username, pic: html`<${Avatar} user=${s.users[id]} size=${36}/>` })),
+  ];
+  const ql = q.trim().toLowerCase().replace(/^@/, "");
+  const shown = rows.filter((r) => !ql || (r.title + " " + r.sub).toLowerCase().includes(ql));
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? (toast("Pick up to 5 chats at a time."), p) : [...p, id]));
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const files = m.media_path ? [await fileOf(m)] : [];
+      const missed = [];
+      for (const r of rows.filter((x) => picked.includes(x.id))) {
+        try {
+          const cid = r.friend ? await chats.openDM(r.id) : r.id;
+          if (!S.msgs[cid]) await loadMessages(cid);
+          if ((await send(cid, { text: m.body || "", files })).some((x) => x.pending)) throw new Error();
+        } catch { missed.push(r.title); }
+      }
+      if (missed.length) toast(`Couldn't send to ${missed.join(", ")}`, "error"); else toast("Forwarded");
+      onClose();
+    } catch (e) { toast(e.message, "error"); setBusy(false); }
+  };
+  return html`<${Sheet} title="Forward to" onClose=${onClose}
+    footer=${html`<button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} disabled=${!picked.length || busy} onClick=${submit}>${picked.length > 1 ? `Send to ${picked.length} chats` : "Send"}</button>`}>
+    <input class="input" type="search" placeholder="Search chats and friends" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search chats and friends"/>
+    <ul class="pick-list" aria-label="Chats">${shown.map((r) => html`<li key=${r.id}><label class="pick">${r.pic}<span class="pick-main"><b>${r.title}</b><small>${r.sub}</small></span>
+      <input type="checkbox" checked=${picked.includes(r.id)} onChange=${() => toggle(r.id)}/></label></li>`)}</ul>
+    ${!shown.length && html`<p class="muted center">${ql ? `Nothing matches “${q}”.` : "No chats yet."}</p>`}
   <//>`;
 }
 

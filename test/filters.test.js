@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { FILTERS, faceOf } from "../public/src/filters.js";
 
 test("every filter has a name, a picture and something to do", () => {
   assert.equal(new Set(FILTERS.map((f) => f.id)).size, FILTERS.length);
   for (const f of FILTERS) {
-    assert.ok(f.name && f.icon && f.group, f.id);
+    assert.ok(f.name && f.group, f.id);
     assert.ok(f.draw || f.warp || f.scene || f.look > 0, `${f.id} does nothing`);
   }
+  // filters.webp: 112px squares, ten to a row (scripts/filter-pictures.py)
+  assert.equal(readFileSync(new URL("../public/filters.webp", import.meta.url)).readUInt16LE(28) / 112, Math.ceil(FILTERS.length / 10));
 });
 
 test("faceOf measures a face, however wide the picture is", () => {

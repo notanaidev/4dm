@@ -1,6 +1,6 @@
 // Topics: Discord-style spaces with several chats. The row of topics, the topic's chat list, and its dialogs
 // (make a topic, invite people, edit, new chat) and the page an invite link opens.
-import { html, useState, useEffect } from "../vendor/preact-htm.js";
+import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { useStore, topics, topicList, topicChats, topicUnread, homeUnread, inviteLink, pingedIn } from "../store.js";
 import { go } from "../router.js";
 import { Sheet, Avatar, Empty, signal, toast, confirmAction } from "../ui/kit.js";
@@ -12,7 +12,7 @@ export const openTopic = (opts) => dialog.set(opts);
 const close = () => dialog.set(null);
 const run = async (fn) => { try { return await fn(); } catch (e) { toast(e.message, "error"); } };
 
-const ICONS = ["💘", "🎮", "📚", "🎵", "⚽", "🍕", "🎨", "💬", "🔥", "🌙", "🎬", "✈️", "💼", "🐶", "🌿", "😂"];
+const ICONS = ["💘", "🎮", "📚", "🎵", "⚽", "🎨"];
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
 
 /** A topic's picture: its emoji, or the first letters of its name. */
@@ -95,15 +95,16 @@ export function TopicHost() {
 }
 
 function IconPicker({ value, onPick }) {
+  const first = useRef(value); // a topic keeps the icon it has, even if it isn't in the short list
   return html`<fieldset class="icon-pick"><legend>Icon</legend>
     <label class=${!value ? "on" : ""}><input type="radio" name="ticon" checked=${!value} onChange=${() => onPick("")}/><span aria-hidden="true">Aa</span><span class="sr-only">Letters of the name</span></label>
-    ${ICONS.map((e) => html`<label class=${value === e ? "on" : ""}><input type="radio" name="ticon" checked=${value === e} onChange=${() => onPick(e)}/><span>${e}</span></label>`)}
+    ${[...new Set([...ICONS, first.current])].filter(Boolean).map((e) => html`<label class=${value === e ? "on" : ""}><input type="radio" name="ticon" checked=${value === e} onChange=${() => onPick(e)}/><span>${e}</span></label>`)}
   </fieldset>`;
 }
 
 function CreateTopic() {
   const [name, setName] = useState("");
-  const [icon, setIcon] = useState("💬");
+  const [icon, setIcon] = useState("");
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const create = async (e) => {

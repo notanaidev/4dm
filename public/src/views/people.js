@@ -52,7 +52,7 @@ export function ProfilePage({ id }) {
       ${leave}
       <span class=${roles.length ? "role-ring look-" + roles[0].look : ""}><${Avatar} user=${u} size=${136} online=${isOnline(id)}/></span>
       <div class="hero-text"><h1>${displayName(u)}</h1><p><span>@${u.username}</span>${isOnline(id) && html`<span>Online</span>`}${rel?.state === "friend" && html`<span>Friends</span>`}</p>
-        ${roles.length > 0 && html`<div class="role-list">${roles.map((r, i) => html`<span key=${r.id} class=${`role look-${r.look}` + (i ? "" : " top")}><i aria-hidden="true">${r.emoji}</i>${r.name}</span>`)}</div>`}</div>
+        ${roles.length > 0 && html`<div class="role-list">${roles.map((r, i) => html`<span key=${r.id} class=${`role look-${r.look}` + (i ? "" : " top")}>${r.name}</span>`)}</div>`}</div>
     </header>
     <div class="hero-actions">
       ${me ? html`<button class="btn btn-sun" onClick=${() => go("#/settings")}>Edit profile</button>
@@ -66,7 +66,7 @@ export function ProfilePage({ id }) {
     </div>
     <div class="profile-grid">
       ${about && html`<div class="card about"><h2>About</h2>
-        ${!blocked && statusOf(id) && html`<p class="profile-mood"><${Mood} id=${id} full/></p>`}
+        ${!blocked && statusOf(id) && html`<p class="profile-mood"><${Mood} id=${id}/></p>`}
         ${doing && html`<p class="activity"><${Icon} name=${listening ? "music" : "game"} size=${18}/><span>${ACTIVITY[x.activity_kind]} <b>${doing}</b></span></p>`}
         ${u.bio && html`<p class="bio">${u.bio}</p>`}
         ${x.links?.length > 0 && html`<ul class="profile-links">${x.links.map((l) => html`<li key=${l}><a href=${l} target="_blank" rel="noopener noreferrer nofollow"><${Icon} name="link" size=${14}/>${siteName(l)}</a></li>`)}</ul>`}

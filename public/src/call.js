@@ -397,7 +397,7 @@ function heardBoard(from, id) {
 }
 // The sound's emoji floats on the tile of whoever played it for a couple of seconds.
 function showBoard(who, id) {
-  who.boardAt = Date.now(); who.board = BOARD.find((b) => b.id === id).emoji;
+  who.boardAt = Date.now(); who.board = BOARD.find((b) => b.id === id).label;
   notify();
   setTimeout(() => { if (Date.now() - who.boardAt >= 2400) { who.board = null; notify(); } }, 2500);
 }

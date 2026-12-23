@@ -1,7 +1,7 @@
 // Camera filters for calls. Everything happens on this device: the camera picture goes through a small WebGL shader
 // (funny warps and colour looks), then face filters are drawn over it where Google's MediaPipe face mesh says your
 // face is (bundled in vendor/mediapipe, about 10 MB, fetched the first time a filter needs it).
-// To add a filter, add a line to FILTERS. Drawings use a face-sized grid: 100 is the width of the face, y points down.
+// To add a filter, add a line to FILTERS and redraw its picture with scripts/filter-pictures.py. Drawings use a face-sized grid: 100 is the width of the face, y points down.
 
 // ---------- Drawing ----------
 let g; // the canvas being drawn on
@@ -204,26 +204,26 @@ const look = (name) => ({ look: LOOKS.indexOf(name) });
 
 /** group: which tab it's under. `mouth`: only shows with your mouth open. */
 export const FILTERS = [
-  ["spa", "Spa day", "🌺"], ["puppy", "Puppy", "🐶"], ["kitty", "Kitty", "🐱"], ["bunny", "Bunny", "🐰"], ["fox", "Fox", "🦊"], ["bear", "Bear", "🐻"], ["panda", "Panda", "🐼"],
-  ["santa", "Santa", "🎅"], ["reindeer", "Reindeer", "🦌"], ["crown", "Royal", "👑"], ["flowers", "Flowers", "🌸"], ["butterflies", "Butterflies", "🦋"], ["freckles", "Freckles", "☺️"],
-  ["angel", "Angel", "😇"], ["devil", "Devil", "😈"], ["shades", "Shades", "😎"], ["hearts", "Heart glasses", "💗"], ["nerd", "Nerd", "🤓"], ["gent", "Gentleman", "🎩"],
-  ["pirate", "Pirate", "🏴‍☠️"], ["hero", "Hero", "🦸"], ["astronaut", "Astronaut", "🧑‍🚀"], ["alien", "Alien", "👽"], ["vampire", "Vampire", "🧛"], ["clown", "Clown", "🤡"],
-  ["party", "Party", "🥳"], ["love", "In love", "😍"], ["rich", "Rich", "🤑"], ["dizzy", "Dizzy", "😵‍💫"],
-].map(([id, name, icon]) => ({ id, name, icon, group: "Faces", draw: FACE[id], ...(id === "spa" && look("dreamy")) })).concat([
-  ["bigeyes", "Big eyes", "👀"], ["bigmouth", "Big mouth", "👄"], ["bignose", "Big nose", "👃"], ["bighead", "Big brain", "🧠"], ["tiny", "Tiny face", "🤏"], ["cheeks", "Chubby cheeks", "🐹"],
-  ["baby", "Baby face", "👶"], ["swirl", "Swirl", "🌀"],
-].map(([id, name, icon]) => ({ id, name, icon, group: "Funny", warp: WARP[id] })), [
-  { id: "crying", name: "Crying", icon: "😭", group: "Funny", draw: FACE.crying },
-  { id: "rainbow", name: "Rainbow", icon: "🌈", group: "Funny", draw: MOUTHS.rainbow, mouth: true },
-  { id: "fire", name: "Fire breath", icon: "🔥", group: "Funny", draw: MOUTHS.fire, mouth: true },
-  { id: "bubbles", name: "Bubbles", icon: "🫧", group: "Funny", draw: MOUTHS.bubbles, mouth: true },
+  ["spa", "Spa day"], ["puppy", "Puppy"], ["kitty", "Kitty"], ["bunny", "Bunny"], ["fox", "Fox"], ["bear", "Bear"], ["panda", "Panda"],
+  ["santa", "Santa"], ["reindeer", "Reindeer"], ["crown", "Royal"], ["flowers", "Flowers"], ["butterflies", "Butterflies"], ["freckles", "Freckles"],
+  ["angel", "Angel"], ["devil", "Devil"], ["shades", "Shades"], ["hearts", "Heart glasses"], ["nerd", "Nerd"], ["gent", "Gentleman"],
+  ["pirate", "Pirate"], ["hero", "Hero"], ["astronaut", "Astronaut"], ["alien", "Alien"], ["vampire", "Vampire"], ["clown", "Clown"],
+  ["party", "Party"], ["love", "In love"], ["rich", "Rich"], ["dizzy", "Dizzy"],
+].map(([id, name]) => ({ id, name, group: "Faces", draw: FACE[id], ...(id === "spa" && look("dreamy")) })).concat([
+  ["bigeyes", "Big eyes"], ["bigmouth", "Big mouth"], ["bignose", "Big nose"], ["bighead", "Big brain"], ["tiny", "Tiny face"], ["cheeks", "Chubby cheeks"],
+  ["baby", "Baby face"], ["swirl", "Swirl"],
+].map(([id, name]) => ({ id, name, group: "Funny", warp: WARP[id] })), [
+  { id: "crying", name: "Crying", group: "Funny", draw: FACE.crying },
+  { id: "rainbow", name: "Rainbow", group: "Funny", draw: MOUTHS.rainbow, mouth: true },
+  { id: "fire", name: "Fire breath", group: "Funny", draw: MOUTHS.fire, mouth: true },
+  { id: "bubbles", name: "Bubbles", group: "Funny", draw: MOUTHS.bubbles, mouth: true },
 ], [
-  ["mono", "Black & white", "🖤"], ["warm", "Golden", "🌅"], ["cool", "Icy", "🧊"], ["vintage", "Vintage", "📷"], ["dreamy", "Dreamy", "☁️"], ["neon", "Neon", "💜"], ["vhs", "VHS", "📼"], ["comic", "Comic", "💥"],
-  ["pixels", "Pixels", "👾"], ["thermal", "Heat vision", "🌡️"], ["night", "Night vision", "🔦"], ["disco", "Disco", "🪩"], ["mirror", "Mirror", "🪞"], ["kaleido", "Kaleidoscope", "🔮"], ["wavy", "Wavy", "🌊"],
-].map(([id, name, icon]) => ({ id, name, icon, group: "Looks", ...look(id) })), [
-  { id: "snow", name: "Snow", icon: "❄️", group: "Looks", scene: SCENE.snow, ...look("cool") },
-  { id: "loves", name: "Hearts", icon: "💕", group: "Looks", scene: SCENE.hearts },
-  { id: "confetti", name: "Confetti", icon: "🎉", group: "Looks", scene: SCENE.confetti },
+  ["mono", "Black & white"], ["warm", "Golden"], ["cool", "Icy"], ["vintage", "Vintage"], ["dreamy", "Dreamy"], ["neon", "Neon"], ["vhs", "VHS"], ["comic", "Comic"],
+  ["pixels", "Pixels"], ["thermal", "Heat vision"], ["night", "Night vision"], ["disco", "Disco"], ["mirror", "Mirror"], ["kaleido", "Kaleidoscope"], ["wavy", "Wavy"],
+].map(([id, name]) => ({ id, name, group: "Looks", ...look(id) })), [
+  { id: "snow", name: "Snow", group: "Looks", scene: SCENE.snow, ...look("cool") },
+  { id: "loves", name: "Hearts", group: "Looks", scene: SCENE.hearts },
+  { id: "confetti", name: "Confetti", group: "Looks", scene: SCENE.confetti },
 ]);
 const needsFace = (f) => !!(f.draw || f.warp);
 

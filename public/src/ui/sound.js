@@ -104,16 +104,16 @@ export function stopLoop(kind) {
 // Recorded sound effects (public/sounds/board, CC0 from SFX Kit; see CREDITS.md there). Everyone in the call plays
 // them on their own device.
 export const BOARD = [
-  { id: "applause", emoji: "👏", label: "Applause" },
-  { id: "tada", emoji: "🥳", label: "Ta-da" },
-  { id: "popper", emoji: "🎉", label: "Party popper" },
-  { id: "fireworks", emoji: "🎆", label: "Fireworks" },
-  { id: "fail", emoji: "😬", label: "Fail" },
-  { id: "boing", emoji: "🦘", label: "Boing" },
-  { id: "chaching", emoji: "💰", label: "Cha-ching" },
-  { id: "dramatic", emoji: "😱", label: "Dramatic" },
-  { id: "dingdong", emoji: "🔔", label: "Ding dong" },
-  { id: "thunder", emoji: "⛈️", label: "Thunder" },
+  { id: "applause", label: "Applause" },
+  { id: "tada", label: "Ta-da" },
+  { id: "popper", label: "Party popper" },
+  { id: "fireworks", label: "Fireworks" },
+  { id: "fail", label: "Fail" },
+  { id: "boing", label: "Boing" },
+  { id: "chaching", label: "Cha-ching" },
+  { id: "dramatic", label: "Dramatic" },
+  { id: "dingdong", label: "Ding dong" },
+  { id: "thunder", label: "Thunder" },
 ];
 let boardCtx = null;
 const buffers = {}; // id -> Promise<AudioBuffer>

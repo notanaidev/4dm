@@ -23,8 +23,8 @@ export function MeBar() {
   return html`<div class="me-bar">
     <${Menu} open=${open} setOpen=${setOpen} label="Your profile, status and settings" cls="me" face=${html`
       <${Avatar} user=${s.me} size=${60} online=${shown}/>
-      <span class="me-text"><b><span>${displayName(s.me)}</span>${mood && html`<i class="me-mood" aria-hidden="true">${mood.emoji}</i>`}<${Icon} name="down" size=${14}/></b>
-        <small>${mood?.label || (shown ? "Online" : "Appearing offline")}</small></span>`}>
+      <span class="me-text"><b><span>${displayName(s.me)}</span><${Icon} name="down" size=${14}/></b>
+        <small>${mood?.label || mood?.emoji || (shown ? "Online" : "Appearing offline")}</small></span>`}>
       <button role="menuitem" onClick=${pick(() => openProfile(s.me.id))}><${Icon} name="user" size=${18}/>View your profile</button>
       <button role="menuitem" onClick=${pick(openStatus)}><${Icon} name="smile" size=${18}/>${mood ? "Change your status" : "Set your status"}</button>
       <button role="menuitem" onClick=${pick(() => go("#/settings"))}><${Icon} name="settings" size=${18}/>Settings</button>

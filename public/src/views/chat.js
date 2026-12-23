@@ -64,7 +64,7 @@ export function ChatPage({ cid }) {
       <button class="icon-btn phone-only" onClick=${() => go(topic ? "#/t/" + topic.id : "#/")} aria-label=${topic ? `Back to ${topic.name}` : "Back to chats"}><${Icon} name="back"/></button>
       <button class="chat-title" onClick=${() => (group ? toggleMembers() : openProfile(other))} title=${group ? "Show members" : "View profile"}>
         <${ConvoIcon} c=${c} size=${36}/><span class="chat-title-text"><h1>${title}</h1>
-          <small>${other ? (blocked ? "Blocked" : statusOf(other) ? html`<${Mood} id=${other} full/>` : "@" + (s.users[other]?.username || "")) : `${c.members.length} ${c.members.length === 1 ? "person" : "people"}`}</small></span>
+          <small>${other ? (blocked ? "Blocked" : statusOf(other) ? html`<${Mood} id=${other}/>` : "@" + (s.users[other]?.username || "")) : `${c.members.length} ${c.members.length === 1 ? "person" : "people"}`}</small></span>
       </button>
       <span class="head-end">
         <a class=${"seal-chip" + (encryptionReady() ? "" : " off")} href="#/safety" title=${encryptionReady() ? "End-to-end encrypted. See how it works" : "Encryption isn't set up on this device"}>

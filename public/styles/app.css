@@ -248,7 +248,6 @@ input[type=search]::-webkit-search-cancel-button { filter: invert(.6); }
 .me b > svg { flex: none; color: var(--muted); transition: transform .2s var(--ease); }
 .me[aria-expanded="true"] b > svg { transform: rotate(180deg); }
 .me small { font-size: 13px; color: var(--muted); }
-.me-mood { flex: none; font-style: normal; font-size: 13px; line-height: 1; padding: 4px 6px; border-radius: 7px; background: var(--raise-2); }
 .me-bell { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 40px; padding: 0 11px; border-radius: 12px; background: var(--raise); color: var(--soft); }
 .me-bell:hover { background: var(--raise-2); color: var(--paper); }
 @media (min-width: 900px) {
@@ -601,7 +600,9 @@ video.attach { background: #000; }
 .fx-row { display: flex; gap: 4px; padding: 3px 10px 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .fx { flex: none; width: 74px; display: grid; justify-items: center; align-content: start; gap: 5px; padding: 3px 0; border-radius: 12px; font-size: 11.5px; line-height: 1.2; text-align: center; color: var(--muted); }
 .fx.on { color: var(--paper); font-weight: 600; }
-.fx-pic { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; line-height: 1; background: var(--ink-3); color: var(--soft); transition: transform .15s var(--ease); }
+.fx-pic { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--ink-3); color: var(--soft); transition: transform .15s var(--ease); }
+/* One sheet of pictures, ten to a row, in the order of FILTERS */
+.fx-pic[style] { background: url(../filters.webp) calc(var(--x) * -54px) calc(var(--y) * -54px) / 540px; }
 .fx:active .fx-pic { transform: scale(.9); }
 .fx.on .fx-pic { box-shadow: 0 0 0 2.5px var(--rail), 0 0 0 5px var(--paper); }
 .fx-pic.busy { animation: pulse 1s ease-in-out infinite; }
@@ -845,10 +846,10 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 }
 
 /* Statuses: how you feel right now */
-.mood-emoji { font-weight: 400; margin-left: 2px; }
 .chat-title-text { display: grid; min-width: 0; text-align: left; }
 .chat-title-text small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .profile-mood { font-size: 16px; }
+b > .mood { margin-left: 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .status-form { display: grid; gap: 14px; }
 .feel-pick { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .feel-pick label { position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--raise); cursor: pointer; font-size: 14px; font-weight: 600; border: 2px solid transparent; }
@@ -856,14 +857,7 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .feel-pick label.on { border-color: var(--sun); }
 .feel-pick label:focus-within { outline: 2px solid var(--sun); outline-offset: 2px; }
 .feel-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.feel-pick span { font-size: 20px; }
-.status-own { display: flex; align-items: center; gap: 10px; }
-.status-own .input { flex: 1; }
 /* The emoji is a field: tapping it opens the keyboard, and any emoji typed there becomes the status emoji */
-.emoji-field { position: relative; flex: none; width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; font-size: 28px; background: var(--raise-2); cursor: pointer; }
-.emoji-field input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; border: 0; padding: 0; font-size: 16px; cursor: pointer; }
-.emoji-field:focus-within { outline: 2px solid var(--sun); outline-offset: 2px; }
-.status-hint { margin-top: -6px; }
 .status-lasts-l { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: -6px; }
 .status-btns { display: flex; justify-content: flex-end; gap: 8px; }
 /* A shared screen needs room to be read, so the call takes more of the window while one is on. */
@@ -889,11 +883,10 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .board[open] summary { background: var(--sun); color: var(--on-sun); }
 .board-pop { position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%); z-index: 20; width: 300px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 10px;
   border-radius: 14px; background: var(--ink-2); border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
-.board-pop button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border-radius: 10px; background: var(--raise); font-size: 13.5px; font-weight: 600; text-align: left; }
+.board-pop button { min-height: 44px; padding: 0 12px; border-radius: 10px; background: var(--raise); font-size: 13.5px; font-weight: 600; text-align: left; }
 .board-pop button:hover { background: var(--ink-3); }
-.board-pop button span { font-size: 20px; }
 .board-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); text-align: center; }
-.tile-board { position: absolute; top: 8px; left: 10px; z-index: 2; font-size: 34px; animation: board-pop .5s var(--ease); filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .5)); }
+.tile-board { position: absolute; top: 8px; left: 10px; z-index: 2; padding: 5px 11px; border-radius: 8px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 14px; font-weight: 600; animation: board-pop .5s var(--ease); }
 @keyframes board-pop { from { transform: scale(.3) translateY(10px); opacity: 0; } }
 
 /* Someone's profile: their banner across the top, fading into the page */
@@ -1051,26 +1044,24 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .sk-av, .sk-row span i { animation: none; } /* message placeholders stay still too */
 @media (max-width: 899px) { .boot .side-wrap { height: 100%; } }
 
-/* Role badges (both apps; keep in step): foil and gem finishes, a medallion for the emoji, and a glint that crosses the top one */
-.role{position:relative;isolation:isolate;overflow:hidden;display:inline-flex;align-items:center;gap:9px;min-height:40px;padding:4px 16px 4px 5px;border-radius:13px;font-size:14.5px;font-weight:750;letter-spacing:-.01em;line-height:1.15;color:var(--rt);background:var(--rf);background-size:200% 100%;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1.5px 0 rgba(0,0,0,.28),inset 0 0 0 1px var(--re,rgba(255,255,255,.18)),0 5px 18px -4px var(--rg)}
-.role i{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;font-style:normal;font-size:17px;line-height:1;background:var(--rc,rgba(0,0,0,.24));box-shadow:inset 0 1.5px 3px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.28)}
-.look-gold{--rf:linear-gradient(105deg,#e2a92f,#ffe596 20%,#fffae0 32%,#f2c44c 48%,#d99b28 66%,#ffe28c 84%,#e0a632);--rt:#3a2300;--rg:rgba(255,196,60,.6);--rc:rgba(110,62,0,.3)}
-.look-holo{--rf:linear-gradient(105deg,#8ff0ff,#c5b3ff 17%,#ffbfe6 34%,#ffe79a 50%,#b4f7cd 66%,#9fb8ff 83%,#8ff0ff);--rt:#1d1145;--rg:rgba(196,160,255,.7);--rc:rgba(255,255,255,.5)}
-.look-midnight{--rf:linear-gradient(105deg,#08080f,#2c2b40 28%,#12111d 48%,#33304a 72%,#08080f);--rt:#ffe09a;--rg:rgba(255,205,110,.34);--re:#d6a748;--rc:linear-gradient(135deg,#ffe9ae,#b98422)}
+/* Role badges (both apps; keep in step): foil and gem finishes and a glint that crosses the top one */
+.role{position:relative;isolation:isolate;overflow:hidden;display:inline-flex;align-items:center;min-height:36px;padding:4px 15px;border-radius:11px;font-size:14.5px;font-weight:750;letter-spacing:-.01em;line-height:1.15;color:var(--rt);background:var(--rf);background-size:200% 100%;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1.5px 0 rgba(0,0,0,.28),inset 0 0 0 1px var(--re,rgba(255,255,255,.18)),0 5px 18px -4px var(--rg)}
+.look-gold{--rf:linear-gradient(105deg,#e2a92f,#ffe596 20%,#fffae0 32%,#f2c44c 48%,#d99b28 66%,#ffe28c 84%,#e0a632);--rt:#3a2300;--rg:rgba(255,196,60,.6);}
+.look-holo{--rf:linear-gradient(105deg,#8ff0ff,#c5b3ff 17%,#ffbfe6 34%,#ffe79a 50%,#b4f7cd 66%,#9fb8ff 83%,#8ff0ff);--rt:#1d1145;--rg:rgba(196,160,255,.7);}
+.look-midnight{--rf:linear-gradient(105deg,#08080f,#2c2b40 28%,#12111d 48%,#33304a 72%,#08080f);--rt:#ffe09a;--rg:rgba(255,205,110,.34);--re:#d6a748;}
 .look-ruby{--rf:linear-gradient(105deg,#8a0c2d,#d62a53 28%,#a8123b 48%,#d92f59 72%,#7c0a27);--rt:#fff;--rg:rgba(240,40,90,.6)}
 .look-emerald{--rf:linear-gradient(105deg,#04563a,#0c7f54 28%,#066143 48%,#0e8458 72%,#034a31);--rt:#fff;--rg:rgba(20,200,130,.5)}
 .look-sapphire{--rf:linear-gradient(105deg,#12309a,#2f66e8 28%,#1a41bd 48%,#326aeb 72%,#0f2a86);--rt:#fff;--rg:rgba(60,120,255,.6)}
 .look-amethyst{--rf:linear-gradient(105deg,#4b1591,#8b41ea 28%,#6323bd 48%,#8d45ec 72%,#3f107c);--rt:#fff;--rg:rgba(150,80,255,.6)}
-.look-rose{--rf:linear-gradient(105deg,#eba793,#ffd9cd 20%,#fff2ec 32%,#f0b2a0 48%,#e0957f 66%,#ffd3c5 84%,#e9a48f);--rt:#4a1409;--rg:rgba(255,160,135,.5);--rc:rgba(120,40,20,.24)}
-.look-silver{--rf:linear-gradient(105deg,#b9c3cf,#eef2f7 20%,#fff 32%,#c9d2dc 48%,#a9b4c1 66%,#eaeff5 84%,#b7c1cd);--rt:#1a222d;--rg:rgba(200,215,235,.42);--rc:rgba(30,45,65,.2)}
-.look-bronze{--rf:linear-gradient(105deg,#cb8950,#f0bd8b 20%,#fbdcba 32%,#d99a63 48%,#c07e45 66%,#efbb88 84%,#c8864d);--rt:#2f1400;--rg:rgba(225,145,80,.45);--rc:rgba(80,35,0,.28)}
+.look-rose{--rf:linear-gradient(105deg,#eba793,#ffd9cd 20%,#fff2ec 32%,#f0b2a0 48%,#e0957f 66%,#ffd3c5 84%,#e9a48f);--rt:#4a1409;--rg:rgba(255,160,135,.5);}
+.look-silver{--rf:linear-gradient(105deg,#b9c3cf,#eef2f7 20%,#fff 32%,#c9d2dc 48%,#a9b4c1 66%,#eaeff5 84%,#b7c1cd);--rt:#1a222d;--rg:rgba(200,215,235,.42);}
+.look-bronze{--rf:linear-gradient(105deg,#cb8950,#f0bd8b 20%,#fbdcba 32%,#d99a63 48%,#c07e45 66%,#efbb88 84%,#c8864d);--rt:#2f1400;--rg:rgba(225,145,80,.45);}
 .role.top::after{content:"";position:absolute;z-index:1;inset:-20% auto -20% 0;width:46px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);transform:translateX(-80px) skewX(-20deg);animation:glint 6s .6s ease-in-out infinite;pointer-events:none}
 .role.look-holo{animation:holo 9s linear infinite}
 @keyframes glint{0%{transform:translateX(-80px) skewX(-20deg)}22%,100%{transform:translateX(420px) skewX(-20deg)}}
 @keyframes holo{to{background-position:-200% 0}}
 /* small, beside a name */
-.role.mini{min-height:20px;gap:4px;padding:1px 8px 1px 3px;border-radius:7px;font-size:11px;font-weight:750;vertical-align:middle;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(0,0,0,.2),inset 0 0 0 1px var(--re,transparent)}
-.role.mini i{width:auto;height:auto;font-size:11.5px;background:none;box-shadow:none}
+.role.mini{min-height:20px;padding:1px 8px;border-radius:7px;font-size:11px;font-weight:750;vertical-align:middle;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -1px 0 rgba(0,0,0,.2),inset 0 0 0 1px var(--re,transparent)}
 /* a ring in the finish of someone's top role around their picture */
 .role-ring{position:relative;display:block;padding:9px;border-radius:50%;background:var(--rf);background-size:200% 100%;box-shadow:0 0 34px -4px var(--rg)}
 .role-ring .av,.role-ring .avatar{box-shadow:0 0 0 4px var(--ink)}

@@ -80,7 +80,7 @@ function Soundboard() {
   return html`<details class="board" onToggle=${(e) => e.currentTarget.open && preloadBoard()}>
     <summary class="round" aria-label="Soundboard" title="Soundboard"><${Icon} name="soundboard" size=${22}/></summary>
     <div class="board-pop" role="group" aria-label="Play a sound for everyone">
-      ${BOARD.map((b) => html`<button key=${b.id} onClick=${() => fire(b.id)}><span aria-hidden="true">${b.emoji}</span>${b.label}</button>`)}
+      ${BOARD.map((b) => html`<button key=${b.id} onClick=${() => fire(b.id)}>${b.label}</button>`)}
       <p class="board-note" role="status">${wait ? "Wait a moment between sounds" : "Everyone in the call hears these"}</p>
     </div>
   </details>`;
@@ -147,7 +147,7 @@ function FilterTray({ call }) {
     <div class="fx-row" ref=${row}>
       <button class=${"fx" + (!on ? " on" : "")} aria-pressed=${String(!on)} onClick=${() => setFilter(null)}><span class="fx-pic"><${Icon} name="block" size=${26}/></span>None</button>
       ${all.filter((f) => f.group === group).map((f) => html`<button key=${f.id} class=${"fx" + (f === on ? " on" : "")} aria-pressed=${String(f === on)} onClick=${() => setFilter(f === on ? null : f)}>
-        <span class=${"fx-pic" + (call.filtering === f.id ? " busy" : "")} aria-hidden="true">${f.icon}</span>${f.name}</button>`)}
+        <span class=${"fx-pic" + (call.filtering === f.id ? " busy" : "")} style=${`--x:${all.indexOf(f) % 10};--y:${Math.floor(all.indexOf(f) / 10)}`} aria-hidden="true"></span>${f.name}</button>`)}
     </div>
     <p class="fx-hint" role="status">${hint}</p>
   </div>`;

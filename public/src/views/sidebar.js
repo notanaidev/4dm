@@ -67,7 +67,7 @@ function HomeSide({ active }) {
           ${c.unread > 0 && html`<span class="badge"><span aria-hidden="true">${c.unread > 99 ? "99+" : c.unread}</span><span class="sr-only">, ${c.unread} unread</span></span>`}
         </a></li>`;
       })}</ul>`
-      : all.length ? html`<p class="side-note">${show === "unread" ? "Nothing unread. You're all caught up." : "No groups yet."}</p>`
+      : all.length ? html`<p class="side-note">${show === "unread" ? "Nothing unread." : "No groups yet."}</p>`
       : html`<div class="side-empty"><p>No chats yet.</p><button class="btn btn-ghost sm" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${16}/>Add a friend</button></div>`}
     </nav>`;
 }
@@ -80,10 +80,9 @@ function PushTip() {
   const hide = () => { setGone(true); try { localStorage.setItem("4dm:pushTip", "0"); } catch {} };
   const on = () => enablePush().then(() => toast("Notifications on"), (x) => toast(x.message, "error"));
   return html`<div class="push-tip" role="region" aria-label="Notifications">
-    <${Icon} name="bell" size=${18}/>
     <p>${s.push === "install" ? "To get notifications on iPhone, add 4leaf to your Home Screen (Share, then Add to Home Screen)." : "Get notified about messages and calls on this device."}</p>
     <span class="push-tip-btns">
-      ${s.push === "off" && html`<button class="btn btn-sun sm" onClick=${on}>Turn on</button>`}
+      ${s.push === "off" && html`<button class="btn btn-ghost sm" onClick=${on}>Turn on</button>`}
       <button class="icon-btn sm" onClick=${hide} aria-label="Dismiss" title="Dismiss"><${Icon} name="x" size=${16}/></button>
     </span>
   </div>`;

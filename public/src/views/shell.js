@@ -137,7 +137,7 @@ function Layout({ route }) {
   const page = name === "c" && route.param ? html`<${ChatPage} key=${route.param} cid=${route.param}/>`
     : name === "join" && route.param ? html`<${JoinPage} key=${route.param} code=${route.param}/>`
     : name === "t" ? (s.topics[route.param] ? html`<section class="page"/>`
-      : html`<section class="page"><${Empty} icon="chat" title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
+      : html`<section class="page"><${Empty} title="Topic not found" text="It may have been deleted, or you're no longer in it."><button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`)
     : name === "u" ? html`<section class="page"/>`
     : name === "profile" && route.param ? html`<${ProfilePage} key=${route.param} id=${route.param}/>`
     : name === "settings" ? html`<${SettingsPage}/>`

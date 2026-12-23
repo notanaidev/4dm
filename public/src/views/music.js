@@ -128,9 +128,9 @@ function SongSheet({ cid, onClose }) {
     ${found?.length > 0 ? html`<p class="fine song-hint">Tap a song to play it in the call.</p>
       <ul class="pick-list songs" aria-label="Songs">${found.map((x) => html`<li key=${x.id}>
         <button class="pick" disabled=${blocked.has(x.id)} onClick=${() => start(x)}><${Cover} id=${x.id}/>
-          <span class="pick-main"><b>${x.title}</b><small>${blocked.has(x.id) ? "Blocked by YouTube" : `${x.by}${x.secs ? ` · ${mins(x.secs)}` : ""}`}</small></span>
+          <span class="pick-main"><b>${x.title}</b><small>${blocked.has(x.id) ? "Blocked by YouTube" : `${x.by}${x.secs ? `, ${mins(x.secs)}` : ""}`}</small></span>
           <span class="song-go" aria-hidden="true"><${Icon} name="play" size=${16}/></span></button></li>`)}</ul>`
-      : found && !note ? html`<${Empty} icon="music" title="No songs found" text="Try the artist's name too, or paste a YouTube link."/>`
+      : found && !note ? html`<${Empty} title="No songs found" text="Try the artist's name too, or paste a YouTube link."/>`
       : !found && html`<p class="sheet-text song-how">Everyone in the call can tap Listen to hear it at the same time as you, and mute it just for themselves.</p>`}
   <//>`;
 }

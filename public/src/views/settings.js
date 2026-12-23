@@ -30,17 +30,16 @@ export function SettingsPage() {
   };
 
   return html`<section class="page">
-    <${PageHead} title="Settings" icon="settings"/>
+    <${PageHead} title="Settings"/>
     <div class="page-body narrow">
       <a class="card safety-link" href="#/safety">
-        <span class="safety-badge sm" aria-hidden="true"><${Icon} name="seal" size=${26}/></span>
-        <span><b>Safety</b><small>Encryption, app lock, your devices and a quick checkup</small></span>
+        <span><b>Safety</b><small>App lock, your devices and what's encrypted</small></span>
         <${Icon} name="next" size=${18}/>
       </a>
       <form class="card" onSubmit=${save}>
         <h2>Profile</h2>
         <div class="me-card"><${Avatar} user=${s.me} size=${64}/><div><b>@${s.me.username}</b><small>${s.user.email}</small></div></div>
-        <p class="muted small">Your profile is shared with 4leaf. Change your username or picture there: <a class="link" href="https://4leaf.pages.dev/" target="_blank" rel="noopener">open 4leaf</a>.</p>
+        <p class="muted small">Your username and picture come from <a class="link" href="https://4leaf.pages.dev/#/settings" target="_blank" rel="noopener">your 4leaf profile</a>.</p>
         <${Field} label="Display name" id="dn" hint="Up to 40 characters.">
           <input id="dn" class="input" value=${name} maxLength="40" onInput=${(e) => setName(e.target.value)} placeholder=${s.me.username}/>
         <//>
@@ -66,11 +65,11 @@ export function SettingsPage() {
           <span class="setting-desc">With "Nobody", you join topics only through an invite link you open yourself.</span></div></div>
         <${Segmented} label="Who can add you to groups and topics" value=${s.settings.add_from} onChange=${(v) => setting({ add_from: v })}
           options=${[{ value: "friends", label: "Friends" }, { value: "nobody", label: "Nobody" }]}/>
-        <${Toggle} id="disc" label="Show me in search" desc="Others can find you by name in Add Friend. Anyone who knows your exact username can still send a request."
+        <${Toggle} id="disc" label="Show me in search" desc="Others can find you by name when they add a friend. Anyone who knows your exact username can still send a request."
           checked=${s.settings.discoverable} onChange=${(v) => setting({ discoverable: v })}/>
         <${Toggle} id="online" label="Show when I'm online" desc="Others see a green dot on your picture while you have 4leaf DMs open."
           checked=${s.settings.show_online} onChange=${(v) => setting({ show_online: v })}/>
-        <p class="muted small"><${Icon} name="block" size=${14}/> People you block in DMs are blocked everywhere on 4leaf, and the other way round. See them in Friends, Blocked.</p>
+        <p class="muted small">People you block in DMs are blocked everywhere on 4leaf, and the other way round. They're listed under Friends.</p>
       </div>
 
       <${Appearance}/>
@@ -79,7 +78,7 @@ export function SettingsPage() {
 
       <div class="card">
         <h2>Account</h2>
-        <button class="btn btn-ghost" onClick=${() => auth.signOut()}><${Icon} name="logout" size=${18}/>Sign out</button>
+        <button class="btn btn-ghost" onClick=${() => auth.signOut()}>Sign out</button>
         <div class="danger-zone">
           <p><b>Delete your DMs</b><br/><span class="muted small">Deletes your messages, groups and DM settings. Your 4leaf account and videos stay.</span></p>
           <button class="btn btn-danger" onClick=${leave}>Delete my DMs</button>
@@ -178,7 +177,7 @@ function ProfileLook() {
     </div>
     ${crop && html`<${BannerCrop} file=${crop} onCancel=${() => setCrop(null)} onDone=${(f) => { setCrop(null); run(() => setBanner(f), "Banner updated"); }}/>`}
     <div class="look-row">
-      <label class=${"btn btn-ghost sm" + (busy ? " busy" : "")}><${Icon} name="image" size=${16}/>${x.banner_path ? "Change banner" : "Add banner"}
+      <label class=${"btn btn-ghost sm" + (busy ? " busy" : "")}>${x.banner_path ? "Change banner" : "Add banner"}
         <input type="file" accept="image/gif,image/png,image/jpeg,image/webp" class="sr-only" onChange=${pick} disabled=${busy}/></label>
       ${x.banner_path && html`<button type="button" class="btn btn-ghost sm" disabled=${busy} onClick=${() => run(() => saveExtras({ banner_path: null }), "Banner removed")}>Remove banner</button>`}
     </div>
@@ -199,7 +198,7 @@ function ProfileLook() {
       ${l.trim() && html`<span class="muted small">${siteName(/^https?:/i.test(l) ? l : "https://" + l)}</span>`}
       <button type="button" class="icon-btn sm" aria-label=${`Remove link ${i + 1}`} onClick=${() => setLinks(links.length > 1 ? links.filter((_, j) => j !== i) : [""])}><${Icon} name="x" size=${16}/></button>
     </div>`)}
-    ${links.length < 5 && html`<button type="button" class="btn btn-ghost sm" onClick=${() => setLinks([...links, ""])}><${Icon} name="plus" size=${16}/>Add a link</button>`}
+    ${links.length < 5 && html`<button type="button" class="btn btn-ghost sm" onClick=${() => setLinks([...links, ""])}>Add a link</button>`}
     ${err && html`<p class="field-msg error" role="alert">${err}</p>`}
     <button class=${"btn btn-sun" + (busy ? " busy" : "")} disabled=${busy}>Save</button>
   </form>`;
@@ -214,7 +213,7 @@ function Appearance() {
     <div class="setting"><div class="setting-text"><span class="setting-label">Theme</span>
       <span class="setting-desc">"Match device" follows your phone or computer's dark mode. This changes the rest of 4leaf too.</span></div></div>
     <${Segmented} label="Theme" value=${theme} onChange=${pick} options=${[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "Match device" }]}/>
-    <button class="btn btn-ghost sm" onClick=${openTour}><${Icon} name="chat" size=${16}/>Take the tour again</button>
+    <button class="btn btn-ghost sm" onClick=${openTour}>Take the tour again</button>
   </div>`;
 }
 
@@ -243,7 +242,7 @@ export function Notifications() {
   return html`<div class="card">
     <h2>Notifications</h2>
     ${canToggle ? html`<${Toggle} id="push" label="Notifications on this device" desc=${PUSH_TEXT[s.push]} checked=${s.push === "on"} onChange=${(v) => !busy && flip(v)}/>`
-      : html`<p class="muted small"><${Icon} name="bell" size=${14}/> ${PUSH_TEXT[s.push] || PUSH_TEXT.checking}</p>`}
+      : html`<p class="muted small">${PUSH_TEXT[s.push] || PUSH_TEXT.checking}</p>`}
     <p class="muted small">Each phone or computer is set up separately. Calls ring with sound only while 4leaf DMs is open; with it closed, you get a notification.</p>
     <${Toggle} id="sounds" label="Sounds" desc="Soft sounds for new messages, sending, and people joining or leaving calls. Set on each device."
       checked=${sounds} onChange=${(v) => { setSounds(v); setSoundsState(v); if (v) play("receive"); }}/>

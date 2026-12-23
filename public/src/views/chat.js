@@ -44,7 +44,7 @@ export function ChatPage({ cid }) {
     if (other && !blocked) canPost(cid).then((ok) => { if (active) setClosed(!ok); }, () => {});
     return () => { active = false; };
   }, [cid, other, blocked, s.rel[other]?.state]);
-  if (!c) return html`<section class="page"><${Empty} icon="chat" title="Chat not found" text="It may have been deleted, or you're no longer in it.">
+  if (!c) return html`<section class="page"><${Empty} title="Chat not found" text="It may have been deleted, or you're no longer in it.">
     <button class="btn btn-sun" onClick=${() => go("#/")}>Back to chats</button><//></section>`;
 
   // Groups and topic chats both show members; a topic chat's people and settings belong to its topic.
@@ -248,12 +248,11 @@ function ChatStart({ c, title }) {
   const s = useStore();
   const other = dmOther(c);
   return html`<div class="chat-start">
-    <span class="start-icon"><${ConvoIcon} c=${c} size=${80}/><span class="start-seal" aria-hidden="true"><${Icon} name="seal" size=${30}/></span></span>
+    <span class="start-icon"><${ConvoIcon} c=${c} size=${64}/></span>
     <h2>${title}</h2>
-    <p>${c.kind === "channel" ? html`The start of <b>${title}</b> in ${s.topics[c.topic_id]?.name || "this topic"}.`
-      : c.kind === "group" ? html`The start of the <b>${title}</b> group.`
-      : html`The start of your messages with <b>${displayName(s.users[other])}</b>.`}</p>
-    <p class="enc-note"><span>This chat is end-to-end encrypted: messages are locked on your device, and only the people in it hold the key. <a class="link" href="#/safety">How it works</a></span></p>
+    <p>${c.kind === "channel" ? `This chat's messages in ${s.topics[c.topic_id]?.name || "the topic"} start here.`
+      : c.kind === "group" ? "This group's messages start here."
+      : `Your messages with ${displayName(s.users[other])} start here.`} They're end-to-end encrypted. <a class="link" href="#/safety">How that works</a></p>
   </div>`;
 }
 
@@ -297,7 +296,7 @@ function Message({ m, head, tail, c, onReply, editing, setEditing, jump, seen })
       + (editing ? " editing" : "") + (sel ? " sel" : "") + (sealed ? " sealed" : "") + (group ? " in-group" : "")} id=${"m-" + m.id}
       aria-label=${`${displayName(author)}, ${time}`} onClick=${(e) => { if (!e.target.closest("button,a,video,audio,textarea,input")) setSel(!sel); }}>
     ${head && html`<p class="msg-meta">${!mine && group && html`<button class="name" onClick=${() => openProfile(m.author_id)}>${displayName(author)}</button>`}
-      <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${time}</time></p>`}
+      <time datetime=${m.created_at} title=${new Date(m.created_at).toLocaleString()}>${clock(Date.parse(m.created_at))}</time></p>`}
     ${m.reply_to && html`<button class="reply-ref" onClick=${() => parent ? jump(parent.id) : toast("That message is further back or was deleted.")}>
       <${Icon} name="reply" size=${14}/>${parent ? html`<b>${displayName(s.users[parent.author_id])}</b><span>${songOf(parent.body)?.title || parent.body || mediaName(parent.media_kind)}</span>`
         : html`<span class="muted">Original message isn't loaded</span>`}</button>`}
@@ -406,7 +405,7 @@ function EditBox({ m, c, done }) {
     <textarea ref=${ref} class="input" rows="1" value=${text} maxLength="4000" aria-label="Edit message"
       onInput=${(e) => { setText(e.target.value); grow(e.target); }}
       onKeyDown=${(e) => { if (e.key === "Escape") { e.stopPropagation(); done(); } if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } }}/>
-    <p class="fine">Escape to <button class="link" onClick=${done}>cancel</button> · Enter to <button class="link" onClick=${save}>save</button></p>
+    <p class="fine">Escape to <button class="link" onClick=${done}>cancel</button>, Enter to <button class="link" onClick=${save}>save</button></p>
   </div>`;
 }
 const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 240) + "px"; };

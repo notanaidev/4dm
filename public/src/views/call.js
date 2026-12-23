@@ -33,7 +33,7 @@ export function CallBanner({ c }) {
   const n = k.participants || 1;
   return html`<div class="call-banner" role="status">
     <span class="call-pulse" aria-hidden="true"/><${Icon} name="phone" size=${18}/>
-    <span class="grow">${displayName(s.users[k.started_by])} started a call · ${n} ${n === 1 ? "person" : "people"} in it</span>
+    <span class="grow">${displayName(s.users[k.started_by])} started a call. ${n} ${n === 1 ? "person" : "people"} in it</span>
     <button class="btn btn-sun sm" onClick=${() => joinCall(k, false)}>Join</button>
     <button class="btn btn-ghost sm" onClick=${() => joinCall(k, true)}><${Icon} name="video" size=${16}/>With video</button>
   </div>`;
@@ -183,7 +183,7 @@ export function CallDock({ here }) {
   const live = Object.values(call.peers).some((p) => p.state === "live");
   return html`<div class="call-dock" role="region" aria-label="Your call">
     <button class="dock-main" onClick=${() => { callExpanded.set(true); go("#/c/" + call.cid); }}>
-      <span class="dock-state">${live ? "In a call · " + duration(call.since) : "Calling…"}</span>
+      <span class="dock-state">${live ? "In a call, " + duration(call.since) : "Calling…"}</span>
       <span class="dock-title">${c ? convoTitle(c, s.users, s.user.id) : "Call"}</span>
     </button>
     <${Controls} call=${call} small/>

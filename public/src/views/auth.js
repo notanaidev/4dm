@@ -48,18 +48,17 @@ export function AuthScreen() {
   const flip = () => { setMode(signUp ? "signin" : "signup"); setMsg(null); };
 
   return html`<main class="auth">
-    <a class="back-leaf" href=${leafURL()}><${Icon} name="clover" size=${18}/>Back to 4leaf</a>
+    <a class="back-leaf" href=${leafURL()}><${Icon} name="back" size=${18}/>Back to 4leaf</a>
     <form class="auth-card" onSubmit=${submit} noValidate>
       <${Logo} big/>
-      <h1 class="auth-title">${signUp ? "Join 4leaf" : "Welcome back"}</h1>
-      <p class="auth-sub">${signUp ? "Private chats and calls with your friends." : "Sign in to your private chats."}</p>
-      <p class="auth-note"><${Icon} name="clover" size=${16}/><span>DMs use your <b>4leaf</b> account. Sign in with the same email and password you use on 4leaf.</span></p>
+      <h1 class="auth-title">${signUp ? "Create your account" : "Sign in to DMs"}</h1>
+      <p class="auth-sub">${signUp ? "It works on 4leaf too." : "Use your 4leaf email and password."}</p>
       <${Field} label="Email" id="email">
         <input id="email" class="input" type="email" autocomplete="email" value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="you@example.com" required/>
       <//>
       <${Field} label="Password" id="password" hint=${signUp ? "At least 6 characters." : ""}>
         <input id="password" class="input" type="password" autocomplete=${signUp ? "new-password" : "current-password"}
-          value=${password} onInput=${(e) => setPassword(e.target.value)} placeholder=${signUp ? "Make a password" : "Your password"} required/>
+          value=${password} onInput=${(e) => setPassword(e.target.value)} required/>
       <//>
       ${msg && html`<p class=${"message " + msg.tone} role=${msg.tone === "error" ? "alert" : "status"}>${msg.text}</p>`}
       <button class=${"btn btn-sun btn-block" + (busy ? " busy" : "")} type="submit" disabled=${busy}>${signUp ? "Create account" : "Sign in"}</button>
@@ -81,7 +80,7 @@ export function SetupScreen() {
     e.preventDefault();
     if (problem) return setError(problem);
     setBusy(true); setError("");
-    try { await createProfile({ username, display_name: name.trim().replace(/\s+/g, " ").slice(0, 40) }); toast("Welcome to 4leaf DMs"); }
+    try { await createProfile({ username, display_name: name.trim().replace(/\s+/g, " ").slice(0, 40) }); toast("Username saved"); }
     catch (err) { setError(err.message); setBusy(false); }
   };
   return html`<main class="auth">

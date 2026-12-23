@@ -24,7 +24,7 @@ export function FriendsPage({ tab }) {
       <nav class="tabs" aria-label="Friends">
         ${TABS.map(([k, label]) => html`<a href=${"#/friends/" + k} class=${"tab" + (tab === k ? " on" : "")} aria-current=${tab === k ? "page" : undefined}>
           ${label}${k === "pending" && pending > 0 && html`<span class="badge">${pending}</span>`}</a>`)}
-        <a href="#/friends/add" class=${"tab add" + (tab === "add" ? " on" : "")} aria-current=${tab === "add" ? "page" : undefined}>Add Friend</a>
+        <a href="#/friends/add" class=${"tab add" + (tab === "add" ? " on" : "")} aria-current=${tab === "add" ? "page" : undefined}>Add friend</a>
       </nav>
     <//>
     <div class="page-body">
@@ -52,8 +52,8 @@ function All() {
     .sort((a, b) => isOnline(b.id) - isOnline(a.id) || displayName(a).localeCompare(displayName(b)));
   const ql = q.trim().toLowerCase().replace(/^@/, "");
   const shown = list.filter((u) => !ql || u.username.includes(ql) || displayName(u).toLowerCase().includes(ql));
-  if (!list.length) return html`<${Empty} icon="friends" title="No friends yet" text="Add friends by their username, then message them or start a group chat.">
-    <button class="btn btn-sun" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${18}/>Add Friend</button><//>`;
+  if (!list.length) return html`<${Empty} title="No friends yet" text="Add friends by their username, then message them or start a group chat.">
+    <button class="btn btn-sun" onClick=${() => go("#/friends/add")}><${Icon} name="userPlus" size=${18}/>Add friend</button><//>`;
   return html`<input class="input" type="search" placeholder="Search" value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="Search friends"/>
     <h2 class="list-head">All friends <span class="count">${list.length}</span></h2>
     <ul class="people">${shown.map((u) => html`<${Person} key=${u.id} u=${u}>
@@ -69,15 +69,15 @@ function Pending() {
   const s = useStore();
   const rows = (state) => Object.entries(s.rel).filter(([id, r]) => r.state === state && s.users[id]).sort((a, b) => b[1].at.localeCompare(a[1].at)).map(([id]) => s.users[id]);
   const incoming = rows("incoming"), outgoing = rows("outgoing");
-  if (!incoming.length && !outgoing.length) return html`<${Empty} icon="clock" title="No pending requests" text="Requests you send or get show up here."/>`;
+  if (!incoming.length && !outgoing.length) return html`<${Empty} title="No pending requests" text="Requests you send or get show up here."/>`;
   return html`
     ${incoming.length > 0 && html`<h2 class="list-head">Incoming <span class="count">${incoming.length}</span></h2>
-      <ul class="people">${incoming.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} · wants to be friends`}>
+      <ul class="people">${incoming.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} wants to be friends`}>
         <${Round} icon="check" label=${`Accept ${displayName(u)}`} tone="ok" onClick=${() => run(() => friends.accept(u.id), `You and ${displayName(u)} are friends`)}/>
         <${Round} icon="x" label=${`Decline ${displayName(u)}`} tone="danger" onClick=${() => run(() => friends.remove(u.id))}/>
       <//>`)}</ul>`}
     ${outgoing.length > 0 && html`<h2 class="list-head">Sent <span class="count">${outgoing.length}</span></h2>
-      <ul class="people">${outgoing.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username} · request sent`}>
+      <ul class="people">${outgoing.map((u) => html`<${Person} key=${u.id} u=${u} sub=${`@${u.username}, not answered yet`}>
         <${Round} icon="x" label=${`Cancel request to ${displayName(u)}`} onClick=${() => run(() => friends.remove(u.id))}/>
       <//>`)}</ul>`}`;
 }
@@ -85,7 +85,7 @@ function Pending() {
 function Blocked() {
   const s = useStore();
   const list = Object.keys(s.blocked).map((id) => s.users[id]).filter(Boolean);
-  if (!list.length) return html`<${Empty} icon="block" title="You haven't blocked anyone" text="People you block can't message you or add you. Your 4leaf blocks apply here too."/>`;
+  if (!list.length) return html`<${Empty} title="You haven't blocked anyone" text="People you block can't message you or add you. Your 4leaf blocks apply here too."/>`;
   return html`<h2 class="list-head">Blocked <span class="count">${list.length}</span></h2>
     <ul class="people">${list.map((u) => html`<${Person} key=${u.id} u=${u}>
       <button class="btn btn-ghost sm" onClick=${() => run(() => friends.unblock(u.id), "Unblocked")}>Unblock</button>
@@ -117,12 +117,12 @@ function AddFriend() {
   };
   const add = (u) => run(async () => setMsg({ tone: "success", text: say(await friends.add(u.id), displayName(u)) }));
   return html`<form class="add-friend" onSubmit=${submit}>
-      <h2>Add Friend</h2>
+      <h2>Add a friend</h2>
       <p class="muted">Add friends by their username. It's the same username they use on 4leaf.</p>
       <div class=${"add-row" + (msg ? " " + msg.tone : "")}>
         <input class="input" value=${name} onInput=${(e) => { setName(e.target.value); setMsg(null); }} placeholder="Type a username"
           autocapitalize="none" spellcheck="false" aria-label="Username" aria-describedby="add-msg" maxLength="21"/>
-        <button class=${"btn btn-sun" + (busy ? " busy" : "")} disabled=${!name.trim() || busy}>Send Friend Request</button>
+        <button class=${"btn btn-sun" + (busy ? " busy" : "")} disabled=${!name.trim() || busy}>Send request</button>
       </div>
       <p id="add-msg" class=${"message " + (msg?.tone || "")} role=${msg?.tone === "error" ? "alert" : "status"}>${msg?.text || ""}</p>
     </form>

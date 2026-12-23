@@ -37,7 +37,7 @@ export function ProfilePage({ id }) {
   }, [id]);
   const u = s.users[id], me = id === s.user.id, rel = s.rel[id], blocked = s.blocked[id];
   const leave = html`<button class="icon-btn hero-back" onClick=${() => back("#/")} aria-label="Back" title="Back"><${Icon} name="back"/></button>`;
-  if (!u) return html`<section class="page">${leave}<${Empty} icon="friends" title="Profile not found" text="They may have deleted their account, or you don't share a chat with them."/></section>`;
+  if (!u) return html`<section class="page">${leave}<${Empty} title="Profile not found" text="They may have deleted their account, or you don't share a chat with them."/></section>`;
   const x = (!blocked && s.extras[id]) || {};
   const act = (fn) => async () => { setBusy(true); await run(fn); setBusy(false); };
   const dm = convoList().find((c) => c.kind === "dm" && c.members.includes(id));
@@ -47,18 +47,18 @@ export function ProfilePage({ id }) {
   const doing = x.activity_kind && (listening ? x.activity_text.replace(/^to\s+/i, "") : x.activity_text);
   const about = (!blocked && statusOf(id)) || doing || u.bio || x.links?.length > 0;
   return html`<section class="page profile-page" aria-label=${displayName(u)}>
-    <header class="hero" style=${x.accent ? `--pc:${x.accent}` : ""}>
+    <header class=${"hero" + (x.accent && !x.banner_path ? " flat" : "")} style=${x.accent ? `--pc:${x.accent}` : ""}>
       <div class=${"hero-bg" + (x.banner_path ? "" : " plain")} aria-hidden="true">${x.banner_path ? html`<img src=${bannerURL(x.banner_path)} alt=""/>` : !x.accent && html`<${Tint} user=${u}/>`}</div>
       ${leave}
       <span class=${roles.length ? "role-ring look-" + roles[0].look : ""}><${Avatar} user=${u} size=${136} online=${isOnline(id)}/></span>
-      <div class="hero-text"><h1>${displayName(u)}</h1><p>@${u.username}${isOnline(id) ? " · Online" : ""}${rel?.state === "friend" ? " · Friends" : ""}</p>
+      <div class="hero-text"><h1>${displayName(u)}</h1><p><span>@${u.username}</span>${isOnline(id) && html`<span>Online</span>`}${rel?.state === "friend" && html`<span>Friends</span>`}</p>
         ${roles.length > 0 && html`<div class="role-list">${roles.map((r, i) => html`<span key=${r.id} class=${`role look-${r.look}` + (i ? "" : " top")}><i aria-hidden="true">${r.emoji}</i>${r.name}</span>`)}</div>`}</div>
     </header>
     <div class="hero-actions">
       ${me ? html`<button class="btn btn-sun" onClick=${() => go("#/settings")}>Edit profile</button>
         <button class="btn btn-ghost" onClick=${openStatus}>${statusOf(id) ? "Change status" : "Set a status"}</button>`
       : blocked ? html`<button class="btn btn-ghost" disabled=${busy} onClick=${act(() => friends.unblock(id))}>Unblock</button>`
-      : html`<button class="btn btn-sun" disabled=${busy} onClick=${() => messageUser(id)}><${Icon} name="chat" size=${18}/>Message</button>
+      : html`<button class="btn btn-sun" disabled=${busy} onClick=${() => messageUser(id)}>Message</button>
         ${dm && html`<${CallButtons} c=${dm}/>`}
         ${!rel && html`<button class="btn btn-ghost" disabled=${busy} onClick=${act(async () => { const r = await friends.add(id); toast(r === "friends" ? "You're now friends" : "Friend request sent"); })}><${Icon} name="userPlus" size=${18}/>Add friend</button>`}
         ${rel?.state === "incoming" && html`<button class="btn btn-ghost" disabled=${busy} onClick=${act(() => friends.accept(id))}><${Icon} name="check" size=${18}/>Accept friend request</button>`}
@@ -96,7 +96,7 @@ function Note({ id }) {
   // Leaving the profile removes the box without a blur: save what was typed then too.
   const latest = useRef(); latest.current = { text, saved };
   useEffect(() => () => { const l = latest.current; if (l.text !== null && l.text.trim() !== l.saved) saveNote(id, l.text).catch(() => {}); }, [id]);
-  return html`<label class="note"><span class="note-label"><${Icon} name="note" size=${14}/>Note <span class="muted">· only you can see this</span></span>
+  return html`<label class="note"><span class="note-label">Note, only you can see it</span>
     <textarea class="input" rows="2" maxLength="500" value=${value} placeholder="Add a note" onInput=${(e) => setText(e.target.value)} onBlur=${save}/></label>`;
 }
 
@@ -136,7 +136,7 @@ function Picker({ mode, cid }) {
       <label class="pick"><${Avatar} user=${u} size=${36}/><span class="pick-main"><b>${displayName(u)}</b><small>@${u.username}</small></span>
         <input type="checkbox" checked=${picked.includes(u.id)} onChange=${() => toggle(u.id)}/></label></li>`)}</ul>
       ${!shown.length && html`<p class="muted center">No friends match “${q}”.</p>`}`
-    : html`<${Empty} icon="friends" title=${mode === "add" ? "Everyone's already here" : "No friends yet"} text=${mode === "add" ? "All your friends are in this group." : "Add friends first, then you can message them or start a group."}>
+    : html`<${Empty} title=${mode === "add" ? "Everyone's already here" : "No friends yet"} text=${mode === "add" ? "All your friends are in this group." : "Add friends first, then you can message them or start a group."}>
         ${mode === "new" && html`<button class="btn btn-sun" onClick=${() => { close(); go("#/friends/add"); }}>Add a friend</button>`}<//>`}
   <//>`;
 }
@@ -169,7 +169,7 @@ function Switcher() {
       ${convos.map((c, i) => html`<li key=${c.id}><button class="pick" ref=${i === 0 ? first : undefined} onClick=${() => open(() => go("#/c/" + c.id))}>
         <${ConvoIcon} c=${c} size=${32}/><span class="pick-main"><b>${convoTitle(c, s.users, s.user.id)}</b><small>${c.kind === "channel" ? `Chat in ${s.topics[c.topic_id]?.name || "a topic"}` : c.kind === "group" ? `Group · ${c.members.length} members` : "Direct message"}</small></span></button></li>`)}
       ${people.map((u, i) => html`<li key=${u.id}><button class="pick" ref=${!convos.length && i === 0 ? first : undefined} onClick=${() => open(() => messageUser(u.id))}>
-        <${Avatar} user=${u} size=${32}/><span class="pick-main"><b>${displayName(u)}</b><small>Start a chat · @${u.username}</small></span></button></li>`)}
+        <${Avatar} user=${u} size=${32}/><span class="pick-main"><b>${displayName(u)}</b><small>@${u.username}</small></span></button></li>`)}
     </ul>
     ${!convos.length && !people.length && html`<p class="muted center">${ql ? `Nothing matches “${q}”.` : "No chats yet."}</p>`}
     <p class="fine center mt key-tip">Tip: press Ctrl+K (⌘K on Mac) to open this anywhere.</p>

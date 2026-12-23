@@ -40,7 +40,7 @@ export function BellHost() {
   const asks = requests(), chats = unread(), close = () => bell.set(false);
   const run = (fn, done) => fn().then(() => done && toast(done), (e) => toast(e.message, "error"));
   return html`<${Sheet} title="What's new" onClose=${close}>
-    ${!asks.length && !chats.length && html`<${Empty} icon="bell" title="You're all caught up" text="New messages, mentions and friend requests show up here."/>`}
+    ${!asks.length && !chats.length && html`<${Empty} title="Nothing new" text="New messages, mentions and friend requests go here."/>`}
     ${asks.length > 0 && html`<h3 class="list-head">Friend requests <span class="count">${asks.length}</span></h3>
       <ul class="people">${asks.map((u) => html`<li class="person" key=${u.id}>
         <button class="person-main" onClick=${() => { close(); openProfile(u.id); }}><${Avatar} user=${u} size=${44}/><span><b>${displayName(u)}</b><small>@${u.username}</small></span></button>
@@ -48,7 +48,7 @@ export function BellHost() {
           <button class="round danger" onClick=${() => run(() => friends.remove(u.id))} aria-label=${`Decline ${displayName(u)}`} title="Decline"><${Icon} name="x" size=${18}/></button></span></li>`)}</ul>`}
     ${chats.length > 0 && html`<h3 class="list-head">Unread <span class="count">${chats.length}</span></h3>
       <ul class="pick-list">${chats.map((c) => html`<li key=${c.id}><button class="pick" onClick=${() => { close(); go("#/c/" + c.id); }}><${ConvoIcon} c=${c} size=${44}/>
-        <span class="pick-main"><b>${c.topic_id ? `${s.topics[c.topic_id]?.name || "Topic"} · ` : ""}${convoTitle(c, s.users, s.user.id)}</b><small>${pingedIn(c) ? "Mentioned you · " : ""}${lastLine(c, s.users, s.user.id)}</small></span>
+        <span class="pick-main"><b>${c.topic_id ? `${s.topics[c.topic_id]?.name || "Topic"}, ` : ""}${convoTitle(c, s.users, s.user.id)}</b><small>${pingedIn(c) ? "Mentioned you: " : ""}${lastLine(c, s.users, s.user.id)}</small></span>
         <span class="badge">${c.unread > 99 ? "99+" : c.unread}<span class="sr-only"> unread</span></span></button></li>`)}</ul>`}
   <//>`;
 }

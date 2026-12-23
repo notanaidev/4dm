@@ -167,7 +167,7 @@ export function Field({ label, hint, error, id, children }) {
 }
 
 // ---- States ----
-export function Empty({ icon, title, text, children }) {
-  return html`<div class="empty"><div class="empty-icon"><${Icon} name=${icon} size=${28}/></div><h2>${title}</h2>${text && html`<p>${text}</p>`}${children}</div>`;
+export function Empty({ title, text, children }) {
+  return html`<div class="empty"><h2>${title}</h2>${text && html`<p>${text}</p>`}${children}</div>`;
 }
 export const SkeletonRows = ({ n = 4 }) => html`<div class="skeleton-list" aria-busy="true" aria-label="Loading">${Array.from({ length: n }, () => html`<div class="skeleton-row"><span class="sk-circle"/><span class="sk-lines"><i/><i/></span></div>`)}</div>`;

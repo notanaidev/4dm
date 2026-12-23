@@ -14,11 +14,11 @@ export function ago(ts, now = Date.now()) {
 /** Clock time like "9:41 PM" in the viewer's locale. */
 export const clock = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-/** "Today", "Yesterday", or "Monday, December 14, 2026". */
+/** "Today", "Yesterday", or "Monday, December 14" (with the year if it isn't this one). */
 export function dayLabel(ts, now = Date.now()) {
   const start = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const diff = Math.round((start(now) - start(ts)) / DAY);
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
-  return new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  return new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: new Date(ts).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }

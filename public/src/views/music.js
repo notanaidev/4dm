@@ -1,8 +1,9 @@
 // Songs in calls, and videos to watch together: the card in the chat, the picker, the bar that says what's on, and the player.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { useStore, leafVideo, leafVideos } from "../store.js";
-import { playing, attach, playerURL, sharedIn, songAt, playHere, playTogether, listen, stop, toggle, seek, mute, findSongs, playPick, blocked, more, next } from "../music.js";
+import { playing, attach, playerURL, serverNow, sharedIn, songAt, playHere, playTogether, listen, stop, toggle, seek, mute, findSongs, playPick, blocked, more, next } from "../music.js";
 import { youtubeId } from "../lib/song.js";
+import { STATIONS, radioNow } from "../lib/radio.js";
 import { Sheet, Segmented, signal, toast, Empty } from "../ui/kit.js";
 import { Icon } from "../ui/icons.js";
 import { displayName, CLOUD } from "../lib/format.js";
@@ -14,7 +15,7 @@ function Cover({ id, clip }) {
   const [bad, setBad] = useState(false), [v, setV] = useState(null);
   useEffect(() => { if (clip) leafVideo(id).then(setV, () => {}); }, [id]);
   if (clip) return html`<span class="cover" aria-hidden="true">${v && html`<img src=${clipPic(v, 160)} alt="" loading="lazy"/>`}</span>`;
-  return html`<span class="cover" aria-hidden="true">${bad ? html`<${Icon} name="music" size=${26}/>`
+  return html`<span class="cover" aria-hidden="true">${bad || !id ? html`<${Icon} name="music" size=${26}/>`
     : html`<img src=${`${CLOUD}/image/fetch/c_fill,ar_1:1,w_160,f_auto,q_auto/${encodeURIComponent(`https://i.ytimg.com/vi/${id}/mqdefault.jpg`)}`} alt="" loading="lazy" onError=${() => setBad(true)}/>`}</span>`;
 }
 const clipPic = (v, w) => `${CLOUD}/video/upload/so_0,w_${w},c_limit,q_auto,f_auto/${v.storage_path.replace(/\.[^.]+$/, ".jpg")}`;
@@ -90,15 +91,15 @@ function Player({ n }) {
   return html`<section class=${"music" + (n.watch ? " watch" : "")} aria-label=${n.watch ? "Watching together" : "Music"}>
     <div class="music-video" ref=${box}>${n.ids ? html`<video ref=${el} playsinline aria-label=${n.title} onClick=${toggle}/>` : html`<iframe ref=${el} src=${src.current} title=${`YouTube player: ${n.title}`} allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"/>`}</div>
     <div class="music-side">
-      <div class="music-text"><b>${n.title}</b>
-        <small role="status" class=${n.stuck ? "tap" : ""}>${n.stuck ? "Tap the video to start it" : n.pick ? "Starting…" : row && !row.playing ? "Paused for everyone" : row ? crowd(row, s, doing) : n.by || "Just you"}</small></div>
-      <input type="range" min="0" max=${n.length || 1} step="1" value=${n.length ? t : 0} disabled=${!n.length} style=${`--at:${n.length ? (t / n.length) * 100 : 0}%`}
+      <div class="music-text"><b>${n.title}${n.radio ? `, ${n.by}` : ""}</b>
+        <small role="status" class=${n.stuck ? "tap" : n.radio ? "wrap" : ""}>${n.stuck ? "Tap the video to start it" : n.pick ? "Starting…" : n.radio ? `${n.radio}. ${row ? crowd(row, s, doing) : "Just you"}` : row && !row.playing ? "Paused for everyone" : row ? crowd(row, s, doing) : n.by || "Just you"}</small></div>
+      <input type="range" min="0" max=${n.length || 1} step="1" value=${n.length ? t : 0} disabled=${!n.length || !!n.radio} style=${`--at:${n.length ? (t / n.length) * 100 : 0}%`}
         aria-label=${`Place in the ${it}${n.together ? ", for everyone" : ""}`} aria-valuetext=${`${mins(t)} of ${mins(n.length)}`}
         onInput=${(e) => setDrag(+e.target.value)} onChange=${(e) => { setDrag(null); seek(+e.target.value); }}/>
       <div class="music-time" aria-hidden="true"><span>${mins(t)}</span><span>${n.length ? mins(n.length) : ""}</span></div>
       <div class="music-btns">
         <button class="icon-btn" onClick=${mute} aria-pressed=${String(!!n.muted)} aria-label=${n.muted ? "Unmute for me" : "Mute for me"} title=${n.muted ? "Unmute for me" : "Mute for me"}><${Icon} name=${n.muted ? "speakerOff" : "speaker"} size=${20}/></button>
-        <button class="music-play" onClick=${toggle} aria-label=${on ? "Pause" : "Play"} title=${(on ? "Pause" : "Play") + (n.together ? " for everyone" : "")}><${Icon} name=${on ? "pause" : "play"} size=${22}/></button>
+        <button class="music-play" onClick=${toggle} aria-label=${on ? "Pause" : "Play"} title=${(on ? "Pause" : "Play") + (n.together && !n.radio ? " for everyone" : n.radio ? " for me" : "")}><${Icon} name=${on ? "pause" : "play"} size=${22}/></button>
         ${n.together && more(n) && html`<button class="icon-btn" onClick=${() => run(next)} aria-label="Next video" title="Next video for everyone"><${Icon} name="next" size=${20}/></button>`}
         ${canFull && html`<button class="icon-btn" onClick=${full} aria-label="Full screen" title="Full screen"><${Icon} name="full" size=${20}/></button>`}
         <button class="icon-btn" onClick=${stop} aria-label=${n.together ? `Stop ${doing}` : "Close the player"} title=${n.together ? `Stop ${doing}` : "Close"}><${Icon} name="x" size=${20}/></button>
@@ -120,9 +121,20 @@ function SongSheet({ cid, onClose }) {
   const [tab, setTab] = useState(kind);
   const pick = (song, list) => { onClose(); playPick(cid, song, list, openSongs); };
   return html`<${Sheet} title="Play or watch" onClose=${onClose}>
-    <${Segmented} label="What to put on" value=${tab} onChange=${(v) => { kind = v; setTab(v); }} options=${[{ value: "song", label: "Songs" }, { value: "video", label: "YouTube" }, { value: "clip", label: "4leaf" }]}/>
-    ${tab === "clip" ? html`<${ClipPicker} pick=${pick}/>` : html`<${Search} key=${tab} kind=${tab} pick=${pick}/>`}
+    <${Segmented} label="What to put on" value=${tab} onChange=${(v) => { kind = v; setTab(v); }} options=${[{ value: "song", label: "Songs" }, { value: "radio", label: "Radio" }, { value: "video", label: "YouTube" }, { value: "clip", label: "4leaf" }]}/>
+    ${tab === "clip" ? html`<${ClipPicker} pick=${pick}/>` : tab === "radio" ? html`<${Radio} pick=${pick}/>` : html`<${Search} key=${tab} kind=${tab} pick=${pick}/>`}
   <//>`;
+}
+/** The radio stations, and what's on them right now. */
+function Radio({ pick }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(t); }, []);
+  return html`<p class="sheet-text song-how">Always on. Everyone who tunes in hears the same song at the same moment.</p>
+    <ul class="pick-list songs" aria-label="Radio stations">${Object.keys(STATIONS).map((name) => {
+      const on = radioNow(name, serverNow(), blocked);
+      return html`<li key=${name}><button class="pick" onClick=${() => pick({ radio: name, title: name, by: "" }, [])}><${Cover} key=${on.id} id=${on.id}/>
+        <span class="pick-main"><b>${name}</b><small>On now: ${on.title}, ${on.by}</small></span>
+        <span class="song-go" aria-hidden="true"><${Icon} name="play" size=${16}/></span></button></li>`; })}</ul>`;
 }
 const before = { song: { q: "", found: null }, video: { q: "", found: null } }; // the last searches, so they're still there when you come back
 function Search({ kind, pick }) {

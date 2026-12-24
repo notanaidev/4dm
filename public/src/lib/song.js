@@ -1,4 +1,5 @@
 import { videoLink } from "./video.js";
+import { STATIONS } from "./radio.js";
 // A song in a chat is an ordinary (encrypted) message that reads "🎵 Title · Artist" with a YouTube link under it, so an
 // app that doesn't know about songs still shows something useful. A message that's only a YouTube link counts too.
 const LINK = /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})(?![\w-])/;
@@ -7,13 +8,16 @@ const SONG = /^🎵 (.+)\nhttps:\/\/youtu\.be\/([\w-]{11})$/u;
 const LEAF = /^https:\/\/4leaf\.pages\.dev\/\?short=[0-9a-f-]{36}$/i;
 
 export const youtubeId = (text) => LINK.exec(text || "")?.[1] || null;
-export const songText = ({ id, title, by, watch, ids }) => `${watch ? "🎬" : "🎵"} ${title.replace(/\s+/g, " ")}${by ? ` · ${by.replace(/\s+/g, " ")}` : ""}\n${ids ? ids.map(videoLink).join("\n") : `https://youtu.be/${id}`}`;
+export const songText = ({ id, title, by, watch, ids, radio }) => radio ? `📻 ${radio}` : `${watch ? "🎬" : "🎵"} ${title.replace(/\s+/g, " ")}${by ? ` · ${by.replace(/\s+/g, " ")}` : ""}\n${ids ? ids.map(videoLink).join("\n") : `https://youtu.be/${id}`}`;
 const named = (t) => { const cut = t.lastIndexOf(" · "); return cut > 0 ? { title: t.slice(0, cut), by: t.slice(cut + 3) } : { title: t, by: "" }; };
 /** The song a message holds: { id, title, by }, or null. played: put on in a call, not a link someone pasted.
+ *  radio: a station instead of one song; radioNow says what it's playing.
  *  watch: a video to watch together. ids: it's these 4leaf videos, one after another. */
 export function songOf(body) {
   const m = SONG.exec(body || "");
   if (m) return { id: m[2], ...named(m[1]), played: true };
+  const radio = /^📻 (.+)$/u.exec(body || "")?.[1];
+  if (Object.hasOwn(STATIONS, radio)) return { radio, title: radio, by: "", played: true };
   if (body?.startsWith("🎬 ")) {
     const [head, ...links] = body.split("\n"), name = named(head.slice(3)), yt = links.length === 1 && /^https:\/\/youtu\.be\/([\w-]{11})$/.exec(links[0])?.[1];
     if (yt) return { id: yt, ...name, watch: true, played: true };

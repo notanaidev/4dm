@@ -710,6 +710,7 @@ audio.voice { display: block; width: 320px; max-width: 100%; height: 44px; margi
 .music-text { min-width: 0; display: grid; }
 .music-text b, .music-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .music-text small { font-size: 13px; color: var(--muted); }
+.music-text small.wrap { white-space: normal; }
 .music-text small.tap { white-space: normal; font-weight: 600; color: var(--sun); }
 .music input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; height: 20px; margin: 4px 0 0; background: none; cursor: pointer; }
 .music input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--paper) var(--at), var(--line-2) var(--at)); }

@@ -5,10 +5,12 @@
 import { signal, toast } from "./ui/kit.js";
 import { S, sb, rpc, send, discard, hooks, notify, messageBody, loadMessages, leafVideo, clipURL } from "./store.js";
 import { displayName } from "./lib/format.js";
+import { radioNow } from "./lib/radio.js";
 import { songOf, songText, placeIn, songLive, otherVersion } from "./lib/song.js";
 
 export const PLAYER = "https://www.youtube-nocookie.com";
 /** What this device is playing: { cid, mid, id, title, by, together, pick, state, t, at, length, muted, stuck }.
+ *  radio: the station, when it's on; the song then follows the clock, not the chat's row.
  *  watch: a video, shown big. ids, item: it's these 4leaf videos, and the one that's on.
  *  pick: just chosen for the call; it's sent there once it really plays (YouTube blocks some uploads on other sites).
  *  state: "loading" | "playing" | "paused" | "ended". t: seconds in, as of `at`. stuck: the browser wants a tap on the video first. */
@@ -68,8 +70,9 @@ async function loadClip(n) {
 function gotLength(secs) {
   const n = playing.get();
   patch({ length: secs });
-  if (n.together && !S.music[n.cid]?.length) quiet("dm_music_length", { mid: n.mid, secs, it: n.item });
+  if (n.together && !S.music[n.cid]?.length) quiet("dm_music_length", { mid: n.mid, secs: rowLength(n), it: n.item });
 }
+const rowLength = (n) => (n.radio ? 86400 : n.length); // shortcut: a radio nobody turned off counts as over after a day, the most the server takes
 function watchStuck() {
   clearTimeout(stuckTimer);
   stuckTimer = setTimeout(() => playing.get()?.state === "loading" && patch({ stuck: true }), 5000);
@@ -101,12 +104,14 @@ function onState(s) {
     patch({ state: "playing", stuck: false, at: Date.now() });
     if (n.pick) return announce();
     if (!row) return;
-    if (mine) { mine = false; share(true, n.t || 0); } // it took a moment to load here: that's where the song starts for everyone
+    if (n.radio) retune();
+    else if (mine) { mine = false; share(true, n.t || 0); } // it took a moment to load here: that's where the song starts for everyone
     else if (!row.playing) cmd("pauseVideo");
     else align(true);
   } else if (s === 2 && n.state === "playing") patch({ state: "paused", t: place(n), at: Date.now() }); // only here; the others keep listening
   else if (s === 0 && n.state !== "ended") {
     patch({ state: "ended" });
+    if (n.radio) { const { left } = radio(n); setTimeout(retune, left < 6 ? left * 1000 + 50 : 0, true); return; } // wait for the next song's turn
     if (!n.together) return;
     if (more(n)) return next().catch(() => {});
     setTimeout(() => {
@@ -120,6 +125,7 @@ function failed() {
   const n = playing.get();
   if (!n) return;
   if (!n.ids) blocked.add(n.id);
+  if (n.radio && radio(n).id !== n.id) { heard = false; return retune(true); } // another of the station's songs stands in
   const next = n.pick && otherVersion(n.pick.song, n.pick.list, blocked);
   if (next) {
     playing.set({ ...n, ...next, state: "loading", t: 0, at: Date.now(), length: null, stuck: false });
@@ -141,12 +147,25 @@ async function ask(name, args) {
 const quiet = (name, args) => rpc(name, { cid: playing.get().cid, ...args }).catch(() => {});
 /** Jump to where everyone else is, if this player has drifted. */
 function align(now) {
-  const n = playing.get(), row = n?.together && S.music[n.cid];
+  const n = playing.get(), row = n?.together && !n.radio && S.music[n.cid];
   if (!row?.playing || n.state !== "playing" || (!now && Date.now() - seekAt < 8000)) return;
   const to = placeIn(row, serverNow());
   if (Math.abs(place(n) - to) > 1.5) { seekAt = Date.now(); patch({ t: to, at: Date.now() }); cmd("seekTo", to, true); }
 }
-setInterval(align, 3000);
+setInterval(() => align(), 3000);
+const radio = (n) => radioNow(n.radio, serverNow(), blocked);
+/** Put the player on what the station is playing now. again: even if that's the song that just ended here. */
+function retune(again) {
+  const n = playing.get();
+  if (!n?.radio || (n.state === "paused" && !again)) return;
+  const { left, ...song } = radio(n);
+  if (song.id !== n.id || (again && n.state === "ended")) {
+    playing.set({ ...n, ...song, state: "loading", length: null, stuck: false, at: Date.now() });
+    load(playing.get()); return watchStuck();
+  }
+  if (n.state === "playing" && Math.abs(place(n) - song.t) > 1.5 && Date.now() - seekAt > 8000) { seekAt = Date.now(); patch({ t: song.t, at: Date.now() }); cmd("seekTo", song.t, true); }
+}
+setInterval(() => retune(), 1000);
 function share(play, pos) {
   const { cid, mid, item: it } = playing.get(), before = S.music[cid];
   // Take it as done right away, or this player would obey the old state in the moment before the server answers.
@@ -168,9 +187,10 @@ async function follow(cid) {
     if (S.music[cid] !== row || playing.get()?.cid !== cid) return;
     if (!song) return stop();
     mine = false;
-    playing.set({ ...n, ...PLAIN, ...song, mid: row.message_id, item: row.item, state: "loading", length: null, stuck: false, t: placeIn(row, serverNow()), at: Date.now() });
+    playing.set(tuned({ ...n, ...PLAIN, ...song, mid: row.message_id, item: row.item, state: "loading", length: null, stuck: false, t: placeIn(row, serverNow()), at: Date.now() }));
     return load(playing.get());
   }
+  if (n.radio) return;
   const to = placeIn(row, serverNow());
   if (Math.abs(place(n) - to) > 1.5) { patch({ t: to, at: Date.now() }); cmd("seekTo", to, true); }
   if (row.playing && n.state !== "playing") cmd("playVideo");
@@ -189,11 +209,12 @@ export async function songAt(cid, mid) {
   return (songs[mid] ||= await messageBody(mid).then(songOf, () => null));
 }
 
-const PLAIN = { watch: false, ids: null, item: 0 };
+const PLAIN = { watch: false, ids: null, item: 0, radio: null };
+const tuned = (n) => (n.radio ? { ...n, ...radio(n) } : n); // with the song the station is on
 function start(n) {
   const old = playing.get();
   if (old?.together && (old.cid !== n.cid || !n.together)) quiet("dm_music_leave", {});
-  playing.set({ state: "loading", t: 0, at: Date.now(), length: null, muted: false, stuck: false, ...PLAIN, ...n });
+  playing.set(tuned({ state: "loading", t: 0, at: Date.now(), length: null, muted: false, stuck: false, ...PLAIN, ...n }));
   if (old) load(playing.get()); // the dock is already there; otherwise it opens with this song
   watchStuck();
 }
@@ -230,6 +251,7 @@ export function stop() {
 export function toggle() {
   const n = playing.get(), row = n?.together && S.music[n.cid];
   if (!n) return;
+  if (n.radio) return n.state === "playing" ? cmd("pauseVideo") : (retune(true), playing.get().id === n.id && cmd("playVideo")); // only here, and back to live
   if (!row) return n.state === "playing" ? cmd("pauseVideo") : (n.state === "ended" && cmd("seekTo", 0, true), cmd("playVideo"));
   if (row.playing && n.state !== "playing") { cmd("playVideo"); return align(true); }
   const t = place(n);
@@ -270,7 +292,7 @@ async function announce() {
     const n = playing.get();
     seen = row.at; mine = false;
     patch({ mid: m.id, together: true, pick: null });
-    if (n.length) quiet("dm_music_length", { mid: m.id, secs: n.length, it: n.item });
+    if (n.length) quiet("dm_music_length", { mid: m.id, secs: rowLength(n), it: n.item });
     share(n.state === "playing", place());
   } catch (e) { toast(e.message, "error"); if (here()) stop(); }
 }
